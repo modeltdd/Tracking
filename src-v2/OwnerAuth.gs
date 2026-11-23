@@ -990,13 +990,19 @@ function renderOwnerTimelineItem_(entry) {
  */
 function renderOwnerTimelineSection_(milestones) {
   if (!milestones) return '';
-  // 2026-10-20 ตามที่ผู้ใช้ขอ — ตัดข้อความรอง "ดูขั้นตอนทั้งหมดของผลงาน" ใต้หัวข้อออก (คำอธิบายทั่วไป
-  // ซ้ำซ้อน) เหลือแค่หัวข้อ "เส้นทางการดำเนินงาน" เดี่ยวๆ (class .owner-tl-toggle-sub ใน CSS ยังอยู่ ไม่ลบ)
+  // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 3/4/5 — เอาข้อความรองกลับมา (reuse .owner-tl-toggle-sub เดิมที่
+  // ไม่เคยลบทิ้ง) แต่เปลี่ยนเป็นบอกชัดว่า "กดได้" + สลับข้อความ/ลูกศรตามสถานะเปิด-ปิดด้วย CSS ล้วน (pattern
+  // เดียวกับ .owner-toggle-closed-text/.owner-toggle-open-text ของ renderOwnerFullDetailSection_ ด้านบน ไม่สร้าง
+  // mechanism ใหม่ซ้ำ) <details>/<summary> เดิมคลิกได้ทั้งแถวอยู่แล้วโดย native semantics (ไม่ต้องเพิ่ม JS)
   return '' +
     '<details class="owner-tl-toggle">' +
     '<summary class="owner-tl-toggle-summary">' +
     '<span class="owner-tl-toggle-text">' +
     '<span class="owner-tl-section-title">เส้นทางการดำเนินงาน</span>' +
+    '<span class="owner-tl-toggle-sub">' +
+    '<span class="owner-toggle-closed-text">กดเพื่อดูรายละเอียด</span>' +
+    '<span class="owner-toggle-open-text">กดเพื่อซ่อนรายละเอียด</span>' +
+    '</span>' +
     '</span><span class="owner-tl-toggle-arrow">&#9660;</span>' +
     '</summary>' +
     '<div class="owner-tl-wrap"><div class="pub-timeline">' +
@@ -1078,13 +1084,22 @@ function renderOwnerFullDetailSection_(fullWithSkips) {
  * ประเมิน) ถ้ายังไม่มีผล (isSub=false เสมอสำหรับ state 1-6/8/9/10) ไม่ render ทั้ง Badge และบรรทัดวันที่แบบใหม่เลย
  * ไม่เหลือช่องว่าง/placeholder ใดๆ
  */
-function renderOwnerResultCard_(work, info, currentStation, stationsMap) {
+function renderOwnerResultCard_(work, info, currentStation, stationsMap, currentStationEntryDate) {
   var iconByTone = { done: '&#10003;', danger: '&#10007;', revision: '&#9888;', pending: '' };
 
   var mainOrder = currentStation ? parentStepOrder_(currentStation.station_order || '') : '';
   var mainLabel = mainOrder ? ownerMainStepLabelFor_(mainOrder, stationsMap || {}).main : '';
   var currentLineHtml = '<div class="owner-result-current-line">' +
     '<span class="owner-result-current-label">ขั้นตอนปัจจุบัน ::</span> ' + escapeHtml_(mainLabel) + '</div>';
+  // 2026-11-10 ตาม Requirement 6/11/2569 — วันที่ของ "ขั้นตอนปัจจุบัน" เอง (คนละบรรทัดกับ "วันที่ผ่านขั้นตอนนี้"
+  // ด้านล่างที่ใช้ work.updated_at ตอนมีผลการพิจารณา) มาจาก StatusHistory จริงของ current_station_key
+  // (currentStationEntryDate, คำนวณใน buildPublicResultData_ ด้วย findStationEntryDateByHistory_ เดิม) ไม่ใช่
+  // received_date/current date เลย — ใช้ formatThaiDateOnly_ กลาง (Utils.gs) ตัดเวลาทิ้งเสมอ ถ้าไม่มีวันที่จริง
+  // (null) ไม่ render บรรทัดนี้เลย (ไม่ให้ formatThaiDateOnly_ คืน '-' มาโผล่ — เช็ค truthy ของ input ก่อนเรียก)
+  var currentDateText = currentStationEntryDate ? formatThaiDateOnly_(currentStationEntryDate) : '';
+  var currentDateLineHtml = currentDateText
+    ? '<div class="owner-result-updated">' + escapeHtml_(currentDateText) + '</div>'
+    : '';
 
   var outcomeHtml = '';
   if (info.isSub) {
@@ -1102,15 +1117,18 @@ function renderOwnerResultCard_(work, info, currentStation, stationsMap) {
     }
   }
 
+  // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 2 — ลบบรรทัด "วันที่ :: ..." กรณีทั่วไป (ซ้ำกับข้อมูลใน
+  // StatusHistory/Timeline อยู่แล้ว) เหลือเฉพาะ "วันที่ผ่านขั้นตอนนี้ :: ..." ตอนมีผลการพิจารณาจริง (info.isSub)
+  // เท่านั้น ไม่ลบวันที่จริงออกจาก StatusHistory/Audit Log/Database/Timeline ใดๆ
   var updatedDateText = formatDateDDMMYYYYBuddhist_(work.updated_at);
-  var updatedLabel = info.isSub ? 'วันที่ผ่านขั้นตอนนี้ ::' : 'วันที่ ::';
-  var updatedLineHtml = updatedDateText
-    ? '<div class="owner-result-updated"><span class="owner-result-updated-label">' + updatedLabel + '</span> ' + escapeHtml_(updatedDateText) + '</div>'
+  var updatedLineHtml = (info.isSub && updatedDateText)
+    ? '<div class="owner-result-updated"><span class="owner-result-updated-label">วันที่ผ่านขั้นตอนนี้ ::</span> ' + escapeHtml_(updatedDateText) + '</div>'
     : '';
 
   return '' +
     '<div class="owner-result-card">' +
     currentLineHtml +
+    currentDateLineHtml +
     outcomeHtml +
     updatedLineHtml +
     '</div>';
@@ -1204,8 +1222,10 @@ function renderOwnerDashboardBody_(ss, work, baseUrl, sessionId) {
     '<a class="owner-close-btn" target="_top" href="' + escapeHtml_(logoutUrl) + '" onclick="try{localStorage.removeItem(\'owner_session_id\')}catch(e){}">&#10005; ปิด</a>' +
     '</div>';
 
-  // 2. OWNER SUMMARY CARD — 3 ช่องตามที่ผู้ใช้ขอ (เจ้าของผลงาน/เลขทะเบียน/วันที่รับผลงาน) ไม่มีชื่อผลงานในการ์ด
-  // นี้เลย (ข้อกำหนด: ถ้าไม่มีชื่อผลงาน ห้ามแสดง "ชื่อผลงาน: -") — โชว์เป็นช่องที่ 4 เสริมเฉพาะตอนมีค่าจริงเท่านั้น
+  // 2. OWNER SUMMARY CARD — 3 ช่องตามที่ผู้ใช้ขอ (เจ้าของผลงาน/เลขทะเบียน/วันที่สำนักงานเขตรับผลงาน) ตัด
+  // "ชื่อผลงาน" ออกทั้ง Label/Value แบบถาวร (Requirement 6/11/2569 ข้อ 5-6 — ลบเฉพาะการแสดงผลในการ์ดนี้
+  // เท่านั้น ไม่แตะ field/Database/Admin/Staff/Registry/Export/API เดิม) .owner-summary-item:last-child
+  // ใน CSS (ตัด border-right) จัดการช่องว่างท้ายแถวให้เองอยู่แล้ว ไม่ต้องแก้ CSS เพิ่ม
   function summaryItem(icon, label, value) {
     return '<div class="owner-summary-item"><div class="owner-summary-icon">' + icon + '</div>' +
       '<div><div class="owner-summary-label">' + escapeHtml_(label) + '</div>' +
@@ -1215,14 +1235,18 @@ function renderOwnerDashboardBody_(ss, work, baseUrl, sessionId) {
     '<div class="owner-summary-card"><div class="owner-summary-grid">' +
     summaryItem('&#128100;', 'เจ้าของผลงาน', ownerName || '-') +
     summaryItem('&#128196;', 'เลขทะเบียน', work.tracking_no) +
-    summaryItem('&#128197;', 'วันที่รับผลงาน', formatOwnerReceivedDate_(work.received_date)) +
-    (work.work_title ? summaryItem('&#128221;', 'ชื่อผลงาน', work.work_title) : '') +
+    // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 1/3 — label เดิม ("วันที่สำนักงานเขตรับผลงาน") ค่าที่แสดง
+    // เปลี่ยนมาใช้ formatThaiDateOnly_ (ตัวกลาง, Utils.gs) แทน formatOwnerReceivedDate_ เดิม (ตัวเดิมยัง
+    // โผล่ "เวลา" ถ้า hours/minutes ไม่เป็น 0 — ไม่ตรงข้อกำหนดใหม่ที่ห้ามมีเวลาเด็ดขาด) ไม่แตะ received_date
+    // ใน Database/Sheet แก้เฉพาะ formatter ตอนแสดงผลจุดนี้ — formatOwnerReceivedDate_ เดิมยังอยู่ ใช้ที่
+    // renderScanWorkBody_ (หน้า Staff QR-scan, Views.gs) เหมือนเดิม ไม่กระทบ
+    summaryItem('&#128197;', 'วันที่สำนักงานเขตรับผลงาน', formatThaiDateOnly_(work.received_date)) +
     '</div></div>';
 
   // 3. RESULT CARD — เต็มความกว้าง (2026-10-08 รอบ 6 ตามที่ผู้ใช้ขอ) ตัดการ์ด "ขั้นตอนถัดไป" ออกแล้ว ไม่แบ่ง
   // layout 70/30 อีกต่อไป — Timeline ด้านล่าง (buildOwnerActualPathTimeline_) เป็นตัวบอกขั้นตอนถัดไปแทน (ข้อมูล
   // next state ไม่ได้ถูกลบออกจากระบบ ยังคำนวณอยู่ใน Timeline เหมือนเดิมทุกประการ แค่ไม่ render เป็นการ์ดแยกแล้ว)
-  var resultCardHtml = renderOwnerResultCard_(work, info, data.currentStation, data.stationsMap);
+  var resultCardHtml = renderOwnerResultCard_(work, info, data.currentStation, data.stationsMap, data.currentStationEntryDate);
 
   // 5/6. TIMELINE — Timeline หลักชุดเดียวของหน้า (2026-10-15 รอบ 23 ตามที่ผู้ใช้ขอ)
   // (ดูคอมเมนต์เต็มที่ renderOwnerTimelineSection_) — buildOwnerFullWorkflowWithSkips_/
@@ -1249,9 +1273,12 @@ function renderOwnerDashboardBody_(ss, work, baseUrl, sessionId) {
     var revisionDurationHtml = '';
     var resolvedForRevisionBox = getResolvedFirstRoundStep_(data.steps);
     if (resolvedForRevisionBox && (resolvedForRevisionBox.key === 's7_2' || resolvedForRevisionBox.key === 's7_3')) {
-      var revisionMonthsText = resolvedForRevisionBox.key === 's7_2' ? '2 เดือน' : '6 เดือน';
+      // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 12 — ใช้ wording จาก OWNER_STATE_LABELS_ เดียวกับที่อื่นทั้งระบบ
+      // (Constants.gs, แหล่งเดียว ไม่ hardcode ซ้ำ) แทนข้อความ "เริ่มกระบวนการแก้ไข (X เดือน)" เดิม — วันที่ยังมาจาก
+      // revision_due_date จริงเท่านั้น ไม่คำนวณเอง ถ้าว่างซ่อนเฉพาะส่วนวันที่ (formatDateDDMMYYYYBuddhist_ คืน '')
+      var revisionWordingText = OWNER_STATE_LABELS_[resolvedForRevisionBox.key] || resolvedForRevisionBox.name;
       var revisionDueText = formatDateDDMMYYYYBuddhist_(work.revision_due_date);
-      revisionDurationHtml = '<p><b>เริ่มกระบวนการแก้ไข (' + revisionMonthsText + ')' +
+      revisionDurationHtml = '<p><b>' + escapeHtml_(revisionWordingText) +
         (revisionDueText ? ' ภายในวันที่ ' + escapeHtml_(revisionDueText) : '') + '</b></p>';
     }
     noteHtml = '' +

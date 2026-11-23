@@ -85,6 +85,48 @@ function appendRowByHeader_(sheet, headers, rowObj) {
   sheet.appendRow(row);
 }
 
+/**
+ * เขียนหลายแถวครั้งเดียวด้วย setValues() (2026-11-18 — แก้ root cause ของ migrateCommitteeSetsFromRoster()
+ * ชน execution timeout: ของเดิมเรียก appendRowByHeader_ ทีละแถว ~400 ครั้ง = ~800 Sheets API round-trip)
+ * ล้างแถวข้อมูลเดิมที่เหลือก่อนเขียนทับทั้งหมด เรียงคอลัมน์ตาม header จริงบนชีต (สมมาตรกับ appendRowByHeader_/
+ * readSheetAsObjects_) rowObjs ว่างเปล่า = ล้างแถวข้อมูลทั้งหมดแล้วหยุด ไม่เขียนอะไรต่อ
+ */
+function writeRowsBatch_(ss, sheetName, headers, rowObjs) {
+  var sheet = ensureSheet_(ss, sheetName, headers);
+  if (sheet.getLastRow() > 1) sheet.getRange(2, 1, sheet.getLastRow() - 1, sheet.getLastColumn()).clearContent();
+  if (!rowObjs.length) return;
+  var lastCol = sheet.getLastColumn();
+  var liveHeaders = lastCol > 0 ? sheet.getRange(1, 1, 1, lastCol).getValues()[0] : [];
+  var cols = liveHeaders.some(function (h) { return h; }) ? liveHeaders : headers;
+  var values = rowObjs.map(function (rowObj) {
+    return cols.map(function (h) { return (h && h in rowObj) ? rowObj[h] : ''; });
+  });
+  sheet.getRange(2, 1, values.length, cols.length).setValues(values);
+}
+
+/** หาแถวจริงบนชีตแถวแรกที่ตรงกับ matchFn(objตามheaderจริง) แล้วอัปเดตค่าเฉพาะคอลัมน์ใน updates ({header:value})
+ *  คืน true ถ้าพบและอัปเดต, false ถ้าไม่พบแถวที่ตรงเลย (ไม่สร้างแถวใหม่ให้ — เรียก appendRowByHeader_ แยกเอง)
+ *  ใช้ header จริงบนชีต (เหมือน appendRowByHeader_) กันคอลัมน์เหลื่อมจากโค้ด (2026-11-17, Group C secretary import) */
+function updateRowByHeaderWhere_(sheet, matchFn, updates) {
+  var lastRow = sheet.getLastRow();
+  var lastCol = sheet.getLastColumn();
+  if (lastRow < 2) return false;
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var values = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  for (var i = 0; i < values.length; i++) {
+    var obj = {};
+    headers.forEach(function (h, c) { obj[h] = values[i][c]; });
+    if (matchFn(obj)) {
+      Object.keys(updates).forEach(function (key) {
+        var col = headers.indexOf(key);
+        if (col >= 0) sheet.getRange(i + 2, col + 1).setValue(updates[key]);
+      });
+      return true;
+    }
+  }
+  return false;
+}
+
 /** จำนวนวันเต็มระหว่างสองวันที่ (ปัดลง) — ใช้คำนวณ "ใกล้ครบกำหนด/เกินกำหนด" ตาม docs/DESIGN.md A9 */
 function daysBetween_(earlier, later) {
   var msPerDay = 24 * 60 * 60 * 1000;

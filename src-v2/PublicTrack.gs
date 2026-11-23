@@ -509,7 +509,9 @@ function buildOwnerMilestoneTimeline_(steps, stationsMap, work) {
  */
 var OWNER_REVISION_TIMELINE_STEPS_ = [
   { order: 1, min: 1, max: 2, label: 'สำนักงานเขตรับเรื่องของท่านแล้ว' },
-  { order: 2, min: 3, max: 6.99, label: 'เอกสารถูกส่งเข้าสู่กระบวนการพิจารณาแล้ว' },
+  // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 6 — เปลี่ยนเฉพาะ wording (Owner-facing เท่านั้น ไม่กระทบ state/
+  // internal step code ใดๆ)
+  { order: 2, min: 3, max: 6.99, label: 'เอกสารเข้าสู่กระบวนการกรรมการพิจารณาประเมินผล' },
   { order: 3, min: 7, max: 7.99, label: 'ผลการพิจารณา' },
   // 2026-10-28 ตามข้อกำหนดล่าสุด — ปรับข้อความ step 4/6 ให้ตรงตัวอักษรตามที่ผู้ใช้ระบุ (step5/7/8 ตรงเดิมอยู่แล้ว)
   { order: 4, min: 8.1, max: 8.49, label: 'ส่งเอกสารแก้ไขให้หน่วยงานต้นสังกัด' },
@@ -681,6 +683,11 @@ function buildPublicResultData_(ss, work) {
     // เพิ่ม 2026-09-15 (ดูแชท requirement ข้อ I.9.6) — s10 คือขั้น "ส่งต่อให้ผู้ว่าราชการจังหวัด/แจ้งผลหน่วยงาน"
     // อยู่แล้วในตัว (ยืนยันกับผู้ใช้แล้ว ไม่ใช่ state แยก) ใช้ StatusHistory จริง ไม่เดา งานที่ยังไม่ถึง s10 จะได้ null
     governorForwardDate: findStationEntryDateByHistory_(history, 's10'),
+    // 2026-11-10 ตาม Requirement 6/11/2569 (การ์ด "ผลการพิจารณา" หน้า Owner) — วันที่ของ "ขั้นตอนปัจจุบัน"
+    // ต้องมาจาก StatusHistory จริงของ current_station_key เอง (ไม่ใช่ received_date/current date) reuse
+    // findStationEntryDateByHistory_ เดิมตรงๆ (ฟังก์ชันเดียวกับที่ใช้หา governorForwardDate ด้านบน) คืน null
+    // ถ้ายังไม่เคยมีประวัติเข้าสถานีนี้ (ไม่เคยเกิดจริงเพราะเป็น current_station_key แต่กันไว้)
+    currentStationEntryDate: findStationEntryDateByHistory_(history, work.current_station_key),
     // 2026-09-16 (LegacyMigration.gs) — งานที่มีแค่ประวัติ INITIAL_IMPORT รายการเดียว (นำเข้าจากระบบเดิม) ไม่มี
     // Timeline ย้อนหลังจริงให้แสดง (ตามที่ผู้ใช้กำหนด ห้ามเดา ✓ ขั้นตอนเก่า) — ใช้บอกผู้ใช้ตรงๆ แทนแสดงเงียบๆ
     isLegacyImportOnly: history.length === 1 && history[0].action === 'INITIAL_IMPORT',

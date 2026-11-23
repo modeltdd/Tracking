@@ -37,6 +37,24 @@ function renderAdminRoute_(ss, user, params, baseUrl) {
     var activeMasterType = params.type || 'position';
     return renderStaffPage_('จัดการข้อมูลหลัก', renderMasterListBody_(listMasterRowsSorted_(ss, activeMasterType), activeMasterType, baseUrl), user, 'admin', baseUrl);
   }
+  // 2026-11-17 (รอบ 2) — Admin CRUD คณะกรรมการเต็มรูปแบบ (ดู CommitteeSetAdmin.gs)
+  if (tab === 'committee_member_form') {
+    var cmRecord = params.id ? findCommitteeMemberById_(ss, params.id) : null;
+    return renderStaffPage_('บุคลากรคณะกรรมการ', renderCommitteeMemberFormBody_(cmRecord, baseUrl, [], null), user, 'admin', baseUrl);
+  }
+  if (tab === 'committee_members') {
+    var cmSheet = ss.getSheetByName(SHEET.COMMITTEE_MEMBER);
+    var cmRows = cmSheet ? readSheetAsObjects_(cmSheet).sort(function (a, b) { return committeeMemberFullName_(a).localeCompare(committeeMemberFullName_(b), 'th'); }) : [];
+    return renderStaffPage_('บุคลากรคณะกรรมการ', renderCommitteeMemberListBody_(cmRows, baseUrl), user, 'admin', baseUrl);
+  }
+  if (tab === 'committee_set_form') {
+    var csRecord = params.id ? findCommitteeSetById_(ss, params.id) : null;
+    var csAssigned = params.id ? findAssignmentsBySetGroupedByRole_(ss, params.id) : {};
+    return renderStaffPage_('จัดชุดคณะกรรมการ', renderCommitteeSetFormBody_(ss, csRecord, csAssigned, baseUrl, [], null), user, 'admin', baseUrl);
+  }
+  if (tab === 'committee_sets') {
+    return renderStaffPage_('จัดชุดคณะกรรมการ', renderCommitteeSetListBody_(ss, listCommitteeSetsSorted_(ss), baseUrl), user, 'admin', baseUrl);
+  }
   if (tab === 'users') {
     return renderStaffPage_('จัดการผู้ใช้งาน', renderAdminUsersBody_(listUsersSorted_(ss), baseUrl), user, 'admin', baseUrl);
   }
