@@ -165,7 +165,7 @@ var EXCEL_EXPORT_LOADING_SCRIPT_ = '' +
 /** ครอบหน้าเจ้าหน้าที่ด้วยเชลล์เต็มรูปแบบ: header ผู้ใช้ + เนื้อหา + bottom-nav
  *  baseUrl: URL เต็มของ Web App (จาก getWebAppUrl_()) — ลิงก์ภายในทุกอันต้อง absolute + target="_top"
  *  กัน relative href พังใน iframe sandbox ของ HtmlService (ดูคอมเมนต์ getWebAppUrl_ ใน Utils.gs) */
-function renderStaffPage_(title, bodyHtml, user, activePage, baseUrl) {
+function renderStaffPage_(title, bodyHtml, user, activePage, baseUrl, hideTopbarText) {
   var navHtml = NAV_ITEMS_.filter(function (item) {
     if (item.adminOnly && user.role !== 'Admin') return false;
     if (item.registryOnly && !canAccessRegistry_(user)) return false;
@@ -187,7 +187,12 @@ function renderStaffPage_(title, bodyHtml, user, activePage, baseUrl) {
     '<style>' + STAFF_CSS_ + PUBLIC_CSS_ + '</style>' +
     '</head><body class="version-v2">' +
     '<header class="topbar">' +
-    '<div class="topbar-title">' + escapeHtml_(title) + '<span class="version-badge">VERSION ใหม่</span></div>' +
+    // 2026-11-19 — requirement "Success Page: ลบข้อความในแถบสีเขียวด้านบน" ข้อ 2/3: เฉพาะหน้า register_success
+    // (caller ส่ง hideTopbarText=true — ดู Code.gs) ไม่แสดงข้อความ title/"VERSION ใหม่" ในแถบนี้ แต่คง element
+    // "topbar-title" ไว้ (ว่างเปล่า ไม่ลบทิ้ง) ให้ layout flex เดิมไม่ขยับ + คง background เขียว/topbar-user ทางขวา
+    // ไว้ทุกจุดตามที่ระบุ ("ห้ามลบ Header ทั้งหมด") หน้าอื่นทั้งหมดไม่ส่ง param นี้มา (undefined -> falsy) จึงแสดง
+    // เหมือนเดิมทุกประการ ไม่กระทบ
+    '<div class="topbar-title">' + (hideTopbarText ? '' : (escapeHtml_(title) + '<span class="version-badge">VERSION ใหม่</span>')) + '</div>' +
     '<div class="topbar-user">' + escapeHtml_(user.display_name || user.user_email) +
     '<span class="orgtag">' + escapeHtml_(user.organization) + '</span></div>' +
     '</header>' +
@@ -1095,48 +1100,29 @@ function renderSearchResultList_(works, stationsMap, baseUrl) {
  * อีเมล/ระดับ/ผู้ดำเนินการล่าสุด (คอลัมน์เดิมในชีตยังอยู่ครบ ไม่ได้ลบข้อมูลจริง)
  */
 function renderWorkDetailBody_(ss, work, history, stationsMap, baseUrl, user, errors, dueDateErrors, stepErrors, stepPrevValues, stepSuccessMessage) {
-  var ownerName = ((work.title_name || '') + (work.first_name || '') + ' ' + (work.last_name || '')).trim();
   var data = buildPublicResultData_(ss, work);
   var backHref = baseUrl + '?page=search';
 
   // 2026-11-04 — requirement ใหม่ "Workflow Workspace" ส่วน A (Header): ไอคอน+ชื่อหน้า ซ้าย, "← กลับ" ขวา
   // พื้นขาว/compact — reuse โครง .owner-page-header/.owner-back-link เดิม (สี/ระยะห่างตรงตามที่ขอ: navy เข้ม,
   // compact, ไม่สูงเกินไป) แทนการสร้าง header ใหม่ซ้ำ ย้ายลิงก์ "กลับหน้าค้นหา" (เดิมอยู่ท้ายหน้า) มาไว้ตรงนี้แทน
+  // (2026-11-19 — requirement "Detail Page ใช้ Header กลางของระบบ ไม่ต้องเพิ่มซ้ำ" PART 3 — header นี้ของเดิมคง
+  // ไว้เป็น Header/Context เฉพาะหน้า Detail เอง ถือเป็นความแตกต่างที่อนุญาตไว้)
   var swfHeaderHtml = '' +
     '<div class="swf-header"><div class="swf-header-title"><span class="swf-header-icon">&#128100;</span>' +
     'Staff &ndash; กระบวนการดำเนินงาน (Workflow)</div>' +
     '<a class="swf-back-btn" target="_top" href="' + backHref + '">&larr; กลับ</a></div>';
 
-  // ลำดับหัวหน้า (2026-09-24 ตามที่ผู้ใช้ขอ): ชื่อเจ้าของผลงาน (เด่นสุด) -> เลขทะเบียน (รอง, muted) -> ชื่อผลงาน
-  var nameBlockHtml = '' +
-    '<div class="pub-name-block">' +
-    '<div class="pub-name-owner">' + escapeHtml_(ownerName || '-') + '</div>' +
-    '<div class="pub-name-tracking">เลขทะเบียน ' + escapeHtml_(work.tracking_no) + '</div>' +
-    '<div class="pub-name-title">ชื่อผลงาน: ' + escapeHtml_(work.work_title || '-') + '</div>' +
-    '</div>';
-
-  // 2026-11-04 — ส่วน B "Summary Row" ใหม่ (requirement ใหม่): 4 กล่องแนวนอน ตำแหน่ง/สาขา/หน่วยงาน/จังหวัด
-  // (icon ซ้าย/label เล็ก/value หนา/พื้นฟ้าอ่อน) แทนที่รูปแบบ label-value แถวเดียวเดิม (compactInfoHtml เดิม)
-  // ประธาน/เลขา (ข้อกำหนดรอบก่อนหน้า ยังต้องมี) ย้ายไปแสดงเป็นแถว label-value ปกติต่อท้ายกล่อง 4 ใบนี้แทน (ไม่ได้
-  // ตัดออก) ประธาน/เลขามาจาก committee_code จริง (findChairAndSecretaryByCommitteeCode_ เดิม ไม่สร้าง mapping ใหม่)
-  var chairSecretary = findChairAndSecretaryByCommitteeCode_(ss, work.committee_code);
-  var summaryBoxesHtml = '' +
-    '<div class="swf-summary-grid">' +
-    [
-      { icon: '&#128188;', label: 'ตำแหน่ง', value: work.position },
-      { icon: '&#129504;', label: 'สาขา', value: work.specialty },
-      { icon: '&#127973;', label: 'หน่วยงาน', value: work.org_from },
-      { icon: '&#128205;', label: 'จังหวัด', value: work.province },
-    ].map(function (b) {
-      return '<div class="swf-summary-box"><span class="swf-summary-icon">' + b.icon + '</span>' +
-        '<div><div class="swf-summary-label">' + escapeHtml_(b.label) + '</div>' +
-        '<div class="swf-summary-value">' + escapeHtml_(b.value || '-') + '</div></div></div>';
-    }).join('') +
-    '</div>' +
-    '<div class="pub-details-body" style="margin-top:4px">' +
-    renderPubOwnerRow_('ประธานคณะกรรมการ', chairSecretary.chairName) +
-    renderPubOwnerRow_('เลขา', chairSecretary.secretaryName) +
-    '</div>';
+  // 2026-11-19 — requirement "Detail Page ต้องใช้ Layout/Component/CSS/Data Renderer ชุดเดียวกับ register_success"
+  // (PART 1/4/5/8/9) — เลิก layout เดิม (nameBlockHtml ชื่อใหญ่ด้านบน + 4 กล่อง Summary ตำแหน่ง/สาขา/หน่วยงาน/
+  // จังหวัด + committeeRoster จาก findCommitteeRosterByCode_ ตรงๆ ไม่ผ่าน Snapshot) ทั้งหมดตามที่ระบุชัดใน PART 9
+  // ("ห้ามเปลี่ยนเป็น layout แบบหน้า Detail เดิม") แทนที่ด้วย renderWorkSavedDataCard_(ss, work) ตัวเดียวกับ
+  // Success Page เป๊ะ (การ์ด "ข้อมูลที่บันทึกแล้ว": ข้อมูลบุคคล/ผู้รับผิดชอบจาก WorkCommitteeSnapshot ผ่าน
+  // resolveCommitteeRosterForSuccessPage_ (มี legacy fallback ในตัวแล้ว — PART 23)/หนังสือนำส่ง/ผลงาน/หน่วยงาน)
+  // ไม่ copy HTML ซ้ำ (PART 25) — ต่างจาก Success Page แค่ swfHeaderHtml ด้านบน (Header/Context ของหน้านี้เอง
+  // ตามที่ PART 1/3 อนุญาตไว้) และปุ่ม/เครื่องมือ Admin ท้ายหน้า (พิมพ์ QR/ตั้งรหัส Owner/วันครบกำหนดแก้ไข) ที่เป็น
+  // ฟีเจอร์เฉพาะหน้า Detail อยู่แล้ว ไม่ได้อยู่ใน scope ของการ์ดนี้
+  var savedDataCardHtml = renderWorkSavedDataCard_(ss, work);
 
   // 2026-11-05 — requirement ใหม่ "Side Drawer" ข้อ 1/45: ห้ามมี block "สถานะปัจจุบัน" (renderPubHero_)/
   // "ข้อมูลสำคัญ" (renderPubInfoGrid_)/"สิ่งที่ต้องดำเนินการ" ซ้ำกับตารางขั้นตอนแล้ว — ฟังก์ชันทั้งสองยังไม่ถูกลบ
@@ -1238,14 +1224,20 @@ function renderWorkDetailBody_(ss, work, history, stationsMap, baseUrl, user, er
   // ยังคงคำนวณไว้เหมือนเดิมด้านบน (ไม่ลบทิ้งตามธรรมเนียมโปรเจกต์ เผื่ออ้างอิง/ย้อนกลับภายหลัง) แค่ไม่ถูกต่อเข้า
   // output ที่นี่อีกต่อไป เช่นเดียวกับ infoHtml เดิม ("ข้อมูลเพิ่มเติมสำหรับเจ้าหน้าที่" — ตำแหน่ง/หน่วยงานต้นสังกัด
   // ซ้ำกับ summaryBoxesHtml ด้านบนแล้ว) ที่ไม่สร้างตัวแปรนี้แล้วเลย
+  // 2026-11-19 — requirement PART 28/29 "Visual/Data Comparison Test ต้องเหมือนกับ Success Page": savedDataCardHtml
+  // (การ์ด "ข้อมูลที่บันทึกแล้ว") ต้องมีเนื้อหา/layout เหมือน Success Page เป๊ะ จึงแยกเครื่องมือเฉพาะหน้า Detail
+  // (หมายเหตุ/ภาพหน้าปก/ตั้งรหัส Owner/วันครบกำหนดแก้ไข Admin/พิมพ์ QR — ไม่มีใน Success Page) ออกมาเป็น card
+  // ของตัวเองต่างหาก ไม่ปนเข้า savedDataCardHtml เพื่อไม่ให้การ์ดหลักต่างจาก Success Page
+  var detailExtrasHtml = '' +
+    '<div class="detail-card">' +
+    noteHtml + coverHtml + ownerCodeHtml + revisionDueDateHtml +
+    '<p style="margin-top:12px"><a class="btn-outline" target="_top" href="' + baseUrl + '?page=qrprint&id=' + encodeURIComponent(work.work_id) + '">พิมพ์ QR ใหม่</a></p>' +
+    '</div>';
+
   return '' +
     '<div class="pub-compact swf-page">' +
     swfHeaderHtml +
-    '<div class="detail-card">' +
-    nameBlockHtml + summaryBoxesHtml + staffWorkflowTableHtml +
-    noteHtml + coverHtml + ownerCodeHtml + revisionDueDateHtml +
-    '<p style="margin-top:12px"><a class="btn-outline" target="_top" href="' + baseUrl + '?page=qrprint&id=' + encodeURIComponent(work.work_id) + '">พิมพ์ QR ใหม่</a></p>' +
-    '</div>' +
+    savedDataCardHtml + staffWorkflowTableHtml + detailExtrasHtml +
     '</div>' +
     STAFF_WORKFLOW_TOGGLE_SCRIPT_;
 }
@@ -1281,7 +1273,7 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
     // 2026-11-09 — เก็บ createdAt (เวลาบันทึกจริงของระบบ, now_() ตอน performStateTransition_ ไม่ให้แก้) แยกจาก
     // enteredAt (action_date — วันที่ "ดำเนินการ" ที่เจ้าหน้าที่พิมพ์เองได้ ไม่เรียงตามลำดับกดจริงเสมอ) ใช้ตอนหา
     // "ตัวแทนล่าสุด" ของกลุ่มจุดแตกสาย (ดูคอมเมนต์ที่ rep ใน renderStaffWorkflowRowsTable_)
-    doneMap[h.to_station] = { enteredAt: h.action_date, historyId: h.history_id, createdAt: h.created_at };
+    doneMap[h.to_station] = { enteredAt: h.action_date, historyId: h.history_id, createdAt: h.created_at, bookNo: h.book_no };
   });
 
   var skippedMainSteps = computeSkippedMainSteps_(data.steps);
@@ -1306,7 +1298,9 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
   var auditByMainStep = {};
   auditRows.forEach(function (a) {
     var n = null;
-    var m = /^action_date \(([^)]+)\)$/.exec(String(a.field_changed || ''));
+    // 2026-11-19 — เพิ่ม "book_no (<station>)" (field_changed รูปแบบเดียวกับ action_date เดิม — performEditStepDate_/
+    // performStateTransition_ ใหม่, Actions.gs) ให้จัดกลุ่มเข้า main step เดียวกันด้วย ไม่ใช่ pattern ใหม่
+    var m = /^(?:action_date|book_no) \(([^)]+)\)$/.exec(String(a.field_changed || ''));
     if (m && stationsMap[m[1]]) {
       n = parseInt(parentStepOrder_(stationsMap[m[1]].station_order), 10);
     } else if (a.field_changed === 'revision_due_date') {
@@ -1346,6 +1340,7 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
 function swftAuditFieldLabel_(fieldChanged) {
   var s = String(fieldChanged || '');
   if (s.indexOf('action_date') === 0) return 'วันที่ดำเนินการ';
+  if (s.indexOf('book_no') === 0) return 'เลขหนังสือ';
   if (s === 'revision_due_date') return 'วันครบกำหนดแก้ไข';
   return s;
 }
@@ -1694,9 +1689,13 @@ function renderStaffWorkflowGrid_(ss, work, history, stationsMap, data, user, ba
  * "วันที่" ย้อนหลังของขั้นที่เสร็จแล้วทุกขั้น (รวม step 3/7) ผ่าน performEditStepDate_ เดิม — ทั้ง 2 กรณีสร้าง
  * AuditLog ที่ Drawer/คอลัมน์ประวัติแสดงได้จริงตามข้อ 25-27 ไม่ fabricate อะไรเพิ่ม
  */
-function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, user, baseUrl, stepErrors, stepPrevValues, model) {
+function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, user, baseUrl, stepErrors, stepPrevValues, model, returnTo) {
   stepPrevValues = stepPrevValues || {};
   var isAdmin = model.isAdmin;
+  // 2026-11-18 — Success Page ใหม่ (renderRegisterSuccessBody_) reuse ตารางนี้ตรงๆ (ห้ามสร้าง renderer ใหม่ซ้ำ
+  // ตามสเปค) แต่ action ต้องกลับมาหน้า Success เดิม ไม่ใช่หน้า "รายละเอียดผลงาน" (page=detail) เสมอไปแบบของเดิม —
+  // returnTo พารามิเตอร์ใหม่ (optional, default "detail" = พฤติกรรมเดิมทุกประการที่ renderWorkDetailBody_ ยังไม่ส่งมา)
+  returnTo = returnTo || 'detail';
 
   var errorHtml = (stepErrors && stepErrors.length)
     ? '<div class="error-banner"><ul>' + stepErrors.map(function (m) { return '<li>' + escapeHtml_(m) + '</li>'; }).join('') + '</ul></div>'
@@ -1724,7 +1723,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     groupStations.forEach(function (s) {
       var d = model.doneMap[s.station_key];
       if (d && (!rep || new Date(d.createdAt).getTime() >= new Date(rep.createdAt).getTime())) {
-        rep = { enteredAt: d.enteredAt, historyId: d.historyId, stationKey: s.station_key, createdAt: d.createdAt };
+        rep = { enteredAt: d.enteredAt, historyId: d.historyId, stationKey: s.station_key, createdAt: d.createdAt, bookNo: d.bookNo };
       }
     });
 
@@ -1752,19 +1751,65 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         resInfo = { text: repStDefForBadge ? splitStationNameDesc_(repStDefForBadge.station_name).main : rep.stationKey, tone: 'neutral' };
       }
       resultCellHtml = '<span class="swft-result-badge swft-result-badge-' + resInfo.tone + '">' + escapeHtml_(resInfo.text) + '</span>';
+      // 2026-11-19 — requirement PART H "STEP 7 DISPLAY AFTER SAVE": ผล 7.2/7.3 ต้องเห็นวันครบกำหนดแก้ไขต่อท้าย
+      // ผลด้วย (ตารางนี้ไม่มีคอลัมน์แยกสำหรับ due date — PART D ไม่ได้ขอให้มี — จึงต่อไว้ในคอลัมน์ผลเดียวกัน) ใช้
+      // work.revision_due_date ค่าเดียวเดิมจาก Step 7 ตรงๆ (ห้ามคำนวณใหม่ ตาม PART I)
+      if ((rep.stationKey === 's7_2' || rep.stationKey === 's7_3') && work.revision_due_date) {
+        resultCellHtml += '<div class="swft-result-due">ครบกำหนดแก้ไข: ' + escapeHtml_(formatDateDDMMYYYYBuddhist_(work.revision_due_date)) + '</div>';
+      }
     }
 
+    // 2026-11-19 — requirement "มาตรฐานตารางขั้นตอน" PART A/C: ชนิด field ของคอลัมน์ "วันที่ดำเนินการ"/"เลขหนังสือ"
+    // มาจาก STEP_FIELD_CONFIG_[n] (Constants.gs) กลางจุดเดียว ไม่เขียน if(n===...) กระจายอีกต่อไป — ส่วนจุดแตกสาย/
+    // ผลที่ resolve แล้วด้านบนยังคง dynamic จาก WorkflowTransitions จริงเหมือนเดิมทุกประการ (ไม่ผูกกับ config นี้)
+    var stepCfg = STEP_FIELD_CONFIG_[n] || { mode: 'date_bookno' };
+    var usesBookNo = stepCfg.mode === 'date_bookno' || stepCfg.mode === 'date_bookno_duedate';
+    var usesCheckbox = stepCfg.mode === 'checkbox';
+    var isReadonlyRegister = stepCfg.mode === 'readonly_register';
+
     var dateInputHtml;
-    if (state === 'done' && rep) {
+    var bookNoCellHtml;
+
+    if (isReadonlyRegister) {
+      // Step 1 — ข้อมูลมาจากหน้า Register ตรงๆ (Works.admin_received_date/forwarding_book_no) ห้ามให้กรอกซ้ำ
+      // ในตารางนี้ (PART A Step 1 "ควรเป็น Read-only ... ห้ามให้ Staff กรอกซ้ำโดยไม่จำเป็น") ไม่มี input ให้แก้เลย
+      dateInputHtml = '<span class="ro-value swft-readonly-cell">' +
+        (work.admin_received_date ? escapeHtml_(formatDateDDMMYYYYBuddhist_(work.admin_received_date)) : '—') + '</span>';
+      bookNoCellHtml = '<span class="ro-value swft-readonly-cell">' +
+        (work.forwarding_book_no ? escapeHtml_(work.forwarding_book_no) : '—') + '</span>';
+    } else if (state === 'done' && rep) {
       var repStationDef = stationsMap[rep.stationKey];
       var orgResp = repStationDef ? resolveResponsibleOrg_(repStationDef, work) : '';
       var canEditThis = isAdmin || (orgResp && user.organization === orgResp);
-      var isoVal = formatDateYYYYMMDD_(rep.enteredAt);
-      dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="action_date_' + escapeHtml_(rep.historyId) + '"' +
-        ' value="' + escapeHtml_(isoVal) + '" data-original="' + escapeHtml_(isoVal) + '"' + (canEditThis ? '' : ' disabled') + '>';
+      if (usesCheckbox) {
+        // Step 4-6 — PART E2 "แม้ไม่แสดงวันที่ใน UI แต่ backend เก็บ timestamp ได้ ห้ามเอามาแสดงในคอลัมน์นี้" —
+        // แถว "เสร็จแล้ว" จึงโชว์แค่สถานะ checked ล้วนๆ ไม่มีวันที่ให้แก้ย้อนหลังเลยตามที่ระบุ
+        dateInputHtml = '<label class="swft-checkbox-label"><input type="checkbox" class="swft-step-checkbox" checked disabled> ดำเนินการแล้ว</label>';
+        bookNoCellHtml = '—';
+      } else {
+        var isoVal = formatDateYYYYMMDD_(rep.enteredAt);
+        dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="action_date_' + escapeHtml_(rep.historyId) + '"' +
+          ' value="' + escapeHtml_(isoVal) + '" data-original="' + escapeHtml_(isoVal) + '"' + (canEditThis ? '' : ' disabled') + '>';
+        bookNoCellHtml = usesBookNo
+          ? ('<input type="text" class="input swfg-input" form="swfg-form" name="book_no_' + escapeHtml_(rep.historyId) + '"' +
+            ' value="' + escapeHtml_(rep.bookNo || '') + '" data-original="' + escapeHtml_(rep.bookNo || '') + '"' + (canEditThis ? '' : ' disabled') + '>')
+          : '—';
+      }
     } else if (state === 'current' && model.eligibleTransitions.length === 1) {
-      dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="transition_date" value="" data-original="" placeholder="เลือกวันที่">' +
-        '<input type="hidden" form="swfg-form" name="transition_id" value="' + escapeHtml_(model.eligibleTransitions[0].transition_id) + '">';
+      if (usesCheckbox) {
+        // Step 4-6 — PART E "Checkbox [ ] ดำเนินการแล้ว" แทนวันที่ ติ๊กแล้ว JS ตั้งค่า hidden
+        // transition_date เป็นวันนี้ให้เอง (STAFF_CHECKBOX_SCRIPT_) ยังเรียก performStateTransition_ เดิมทุกประการ
+        dateInputHtml = '<label class="swft-checkbox-label"><input type="checkbox" class="swft-step-checkbox" data-pair="swft-cb-date-' + n + '"> ดำเนินการแล้ว</label>' +
+          '<input type="hidden" id="swft-cb-date-' + n + '" class="swfg-input" form="swfg-form" name="transition_date" value="" data-original="">' +
+          '<input type="hidden" form="swfg-form" name="transition_id" value="' + escapeHtml_(model.eligibleTransitions[0].transition_id) + '">';
+        bookNoCellHtml = '—';
+      } else {
+        dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="transition_date" value="" data-original="" placeholder="เลือกวันที่">' +
+          '<input type="hidden" form="swfg-form" name="transition_id" value="' + escapeHtml_(model.eligibleTransitions[0].transition_id) + '">';
+        bookNoCellHtml = usesBookNo
+          ? '<input type="text" class="input swfg-input" form="swfg-form" name="book_no" value="" data-original="" placeholder="เลขหนังสือ">'
+          : '—';
+      }
     } else if (state === 'current' && model.eligibleTransitions.length > 1) {
       dateInputHtml = '<div class="swft-branch-group" role="radiogroup" aria-label="เลือกผลการพิจารณา">';
       model.eligibleTransitions.forEach(function (t) {
@@ -1781,14 +1826,20 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         var targetStation = stationsMap[t.to_state];
         var targetName = targetStation ? splitStationNameDesc_(targetStation.station_name).main : t.to_state;
         var needsDueDate = REVISION_DUE_DATE_STATE_KEYS_[t.to_state];
+        // 2026-11-19 — PART B2/PART H: step 7 (mode date_bookno_duedate) ใช้ label "วันที่รับหนังสือ" ตรงตาม
+        // requirement แทน "วันที่ดำเนินการ (เป็น ...)" ทั่วไป (ค่าเดียวกัน ยังเขียนลง StatusHistory.action_date
+        // เดิม ไม่ใช่ field ใหม่ — แค่เปลี่ยนป้ายให้ตรงความหมายทางธุรกิจของ step นี้เท่านั้น)
+        var dateFieldLabel = stepCfg.mode === 'date_bookno_duedate' ? 'วันที่รับหนังสือ' : ('วันที่ดำเนินการ (เป็น ' + escapeHtml_(targetName) + ')');
         dateInputHtml += '<div class="wf-confirm wtbl-panel swft-branch-form" id="' + escapeHtml_(panelId) + '"' + (isReopen ? ' data-auto-open="1"' : '') + '>' +
           '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form" style="border:none;padding:0;margin:0">' +
           '<input type="hidden" name="form_action" value="state_transition">' +
-          '<input type="hidden" name="return_to" value="detail">' +
+          '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
           '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
           '<input type="hidden" name="transition_id" value="' + escapeHtml_(t.transition_id) + '">' +
-          '<div class="field"><label>วันที่ดำเนินการ (เป็น ' + escapeHtml_(targetName) + ')</label>' +
+          '<div class="field"><label>' + dateFieldLabel + '</label>' +
           '<input class="input" type="date" name="action_date" value="' + escapeHtml_(isReopen ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required></div>' +
+          (usesBookNo ? '<div class="field"><label>เลขหนังสือ</label>' +
+            '<input class="input" type="text" name="book_no" value="' + escapeHtml_(isReopen ? (stepPrevValues.book_no || '') : '') + '"></div>' : '') +
           (needsDueDate ? '<div class="field"><label>วันครบกำหนดแก้ไข</label>' +
             '<input class="input" type="date" name="revision_due_date" value="' + escapeHtml_(isReopen ? (stepPrevValues.revision_due_date || '') : '') + '" required></div>' : '') +
           '<div class="field"><label>หมายเหตุ' + (t.requires_note ? '' : ' (ถ้ามี)') + '</label>' +
@@ -1796,15 +1847,29 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           '<button class="btn-primary swft-branch-submit" type="submit" data-loading-text="กำลังบันทึก...">ยืนยัน' + escapeHtml_(t.button_label) + '</button>' +
           '</form></div>';
       });
+      bookNoCellHtml = '—'; // ขั้นตอนแตกสาย — เลขหนังสือ (ถ้าใช้) กรอกในฟอร์มย่อยของแต่ละตัวเลือกด้านบนแล้ว ไม่ซ้ำคอลัมน์นี้
+    } else if (usesCheckbox) {
+      // Step 4-6 ที่ยังไม่ถึง/ข้าม/ไม่มีสิทธิ์ — checkbox ว่าง disabled เสมอ (ข้าม/ติ๊กล่วงหน้าไม่ได้ — PART E1)
+      dateInputHtml = '<label class="swft-checkbox-label"><input type="checkbox" class="swft-step-checkbox" disabled> ดำเนินการแล้ว</label>';
+      bookNoCellHtml = '—';
     } else if (state === 'skipped') {
       dateInputHtml = '<input type="date" class="input swfg-input" value="" disabled>';
+      bookNoCellHtml = usesBookNo ? '<input type="text" class="input swfg-input" value="" disabled>' : '—';
     } else if (state === 'current') { // ไม่มีสิทธิ์ (eligibleTransitions ว่างเพราะ permission ไม่ตรง)
       dateInputHtml = '<input type="date" class="input swfg-input" value="" disabled placeholder="ไม่มีสิทธิ์">';
+      bookNoCellHtml = usesBookNo ? '<input type="text" class="input swfg-input" value="" disabled placeholder="ไม่มีสิทธิ์">' : '—';
     } else if (state === 'done') { // เคสขอบ: ไม่ควรเกิดจริง — กันไว้
       dateInputHtml = '<input type="date" class="input swfg-input" value="" disabled>';
+      bookNoCellHtml = usesBookNo ? '<input type="text" class="input swfg-input" value="" disabled>' : '—';
     } else { // pending
       dateInputHtml = '<input type="date" class="input swfg-input" value="" disabled placeholder="เลือกวันที่">';
+      bookNoCellHtml = usesBookNo ? '<input type="text" class="input swfg-input" value="" disabled placeholder="เลขหนังสือ">' : '—';
     }
+
+    // 2026-11-19 — ผู้ใช้ขอเปลี่ยนคำเฉพาะ Step 2 "ตรวจสอบเอกสาร" (stepCfg.mode === 'date' — ไม่มี step อื่นใช้
+    // mode นี้) จาก "วันที่ดำเนินการ" (ชื่อคอลัมน์รวมของทุก step) เป็น "วันที่รับหนังสือ" — ไม่แก้ชื่อคอลัมน์กลาง
+    // (กระทบ step 3/8/9/10 ด้วย) แค่เติม caption ทับความหมายเฉพาะแถวนี้แทน
+    if (stepCfg.mode === 'date') dateInputHtml = '<div class="swft-field-caption">วันที่รับหนังสือ</div>' + dateInputHtml;
 
     var auditList = model.auditByMainStep[n] || [];
     var historyCount = auditList.length;
@@ -1831,6 +1896,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       '<td class="swft-col-step"><div class="swft-step-cell"><span class="swft-step-icon">' + staffStepIcon_(label) + '</span><span class="swft-step-name">' + escapeHtml_(label) + '</span></div></td>' +
       '<td class="swft-col-result">' + resultCellHtml + '</td>' +
       '<td class="swft-col-date">' + dateInputHtml + '</td>' +
+      '<td class="swft-col-bookno">' + bookNoCellHtml + '</td>' +
       '<td class="swft-col-history">' + historyCellHtml + '</td>' +
       '<td class="swft-col-detail">' + detailBtnHtml + '</td>' +
       '</tr>';
@@ -1850,21 +1916,45 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     '<div class="swfg-header"><span class="swfg-header-icon">&#128197;</span>รายละเอียดขั้นตอนและการดำเนินการ</div>' +
     errorHtml +
     '<div class="swft-table-wrap"><table class="swft-table">' +
-    '<colgroup><col style="width:6%"><col style="width:27%"><col style="width:20%"><col style="width:20%"><col style="width:15%"><col style="width:12%"></colgroup>' +
-    '<thead><tr><th>ลำดับ</th><th>ขั้นตอน</th><th>ผลการเลือก / รายละเอียด</th><th>วันที่ดำเนินการ</th><th>ประวัติการแก้ไข</th><th>ดูรายละเอียด</th></tr></thead>' +
+    '<colgroup><col style="width:5%"><col style="width:23%"><col style="width:17%"><col style="width:17%"><col style="width:13%"><col style="width:13%"><col style="width:12%"></colgroup>' +
+    '<thead><tr><th>ลำดับ</th><th>ขั้นตอน</th><th>ผลการเลือก / รายละเอียด</th><th>วันที่ดำเนินการ</th><th>เลขหนังสือ</th><th>ประวัติการแก้ไข</th><th>ดูรายละเอียด</th></tr></thead>' +
     '<tbody>' + rowsHtml + '</tbody>' +
     '</table></div>' +
     '<form method="post" target="_top" action="' + baseUrl + '" id="swfg-form">' +
     '<input type="hidden" name="form_action" value="save_all_step_dates">' +
-    '<input type="hidden" name="return_to" value="detail">' +
+    '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
     '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
     '<div class="swfg-actions"><button type="submit" class="swfg-update-btn" id="swfg-update-btn" disabled ' +
     'data-loading-text="กำลังบันทึก...">&#10003; อัปเดตข้อมูล</button></div>' +
     '</form>' +
     templatesHtml + drawerShellHtml +
     '</div>' +
-    SWFT_DIRTY_SCRIPT_ + SWFT_DRAWER_SCRIPT_;
+    SWFT_DIRTY_SCRIPT_ + SWFT_DRAWER_SCRIPT_ + STAFF_CHECKBOX_SCRIPT_;
 }
+
+/**
+ * 2026-11-19 — requirement "มาตรฐานตารางขั้นตอน" PART E: checkbox "ดำเนินการแล้ว" ของ step 4-6 (STEP_FIELD_CONFIG_
+ * mode 'checkbox', renderStaffWorkflowRowsTable_ ด้านบน) ไม่มี input วันที่ให้ผู้ใช้กรอกเลยตามที่ระบุ — ติ๊กแล้ว
+ * เขียนวันนี้ (client clock) ลง hidden input คู่กัน (data-pair) แทน แล้วยิง "change" event จริงบน hidden นั้น ให้
+ * SWFT_DIRTY_SCRIPT_ เดิม (ฟัง input/change อยู่แล้ว) ตรวจ dirty/เปิดปุ่ม "✓ อัปเดตข้อมูล" เองโดยไม่ต้องแก้สคริปต์
+ * นั้นเลย ปุ่ม submit ยังเรียก form_action=save_all_step_dates -> performStateTransition_ เดิมทุกประการ (ข้อ
+ * "ต้อง save backend จริง ห้าม update แค่ UI" — ค่า transition_date ที่ตั้งเองนี้ถูกส่งไปจริงกับฟอร์ม ไม่ใช่
+ * แค่ toggle class ฝั่ง client อย่างเดียว)
+ */
+var STAFF_CHECKBOX_SCRIPT_ = '' +
+  '<script>' +
+  'document.addEventListener("DOMContentLoaded", function () {' +
+  'function todayIso() { var d = new Date(); var mm = String(d.getMonth() + 1).padStart(2, "0"); var dd = String(d.getDate()).padStart(2, "0"); return d.getFullYear() + "-" + mm + "-" + dd; }' +
+  'document.querySelectorAll(".swft-step-checkbox[data-pair]").forEach(function (cb) {' +
+  'cb.addEventListener("change", function () {' +
+  'var hidden = document.getElementById(cb.getAttribute("data-pair"));' +
+  'if (!hidden) return;' +
+  'hidden.value = cb.checked ? todayIso() : "";' +
+  'hidden.dispatchEvent(new Event("change", { bubbles: true }));' +
+  '});' +
+  '});' +
+  '});' +
+  '</script>';
 
 /** ข้อ 17 ของรอบก่อนหน้า (ยังจริงเหมือนกัน) — Dirty-state tracking ของ #swfg-form เวอร์ชันตารางแนวตั้ง 2026-11-05:
  *  ปุ่ม "✓ อัปเดตข้อมูล" disabled ตอนเปิดหน้าเสมอ enable ทันทีที่ .swfg-input (ที่ไม่ disabled) ค่าเปลี่ยนจาก
@@ -2269,9 +2359,11 @@ function renderPublicResultBody_(work, data, baseUrl) {
     var revisionDurationHtml = '';
     var resolvedForRevisionBox = getResolvedFirstRoundStep_(data.steps);
     if (resolvedForRevisionBox && (resolvedForRevisionBox.key === 's7_2' || resolvedForRevisionBox.key === 's7_3')) {
-      var revisionMonthsText = resolvedForRevisionBox.key === 's7_2' ? '2 เดือน' : '6 เดือน';
+      // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 12 — ใช้ wording จาก OWNER_STATE_LABELS_ เดียวกับ renderOwnerDashboardBody_
+      // (Constants.gs, แหล่งเดียว ไม่ hardcode ซ้ำ) แทนข้อความ "เริ่มกระบวนการแก้ไข (X เดือน)" เดิม
+      var revisionWordingText = OWNER_STATE_LABELS_[resolvedForRevisionBox.key] || resolvedForRevisionBox.name;
       var revisionDueText = formatDateDDMMYYYYBuddhist_(work.revision_due_date);
-      revisionDurationHtml = '<p><b>เริ่มกระบวนการแก้ไข (' + revisionMonthsText + ')' +
+      revisionDurationHtml = '<p><b>' + escapeHtml_(revisionWordingText) +
         (revisionDueText ? ' ภายในวันที่ ' + escapeHtml_(revisionDueText) : '') + '</b></p>';
     }
     noteHtml = '' +
@@ -2296,6 +2388,29 @@ function renderPublicResultBody_(work, data, baseUrl) {
 function renderPubOwnerRow_(label, value) {
   return '<div class="pub-owner-row"><span class="pub-owner-label">' + escapeHtml_(label) + '</span>' +
     '<span class="pub-owner-value">' + escapeHtml_(value || '-') + '</span></div>';
+}
+
+/**
+ * "ผู้รับผิดชอบ" เต็มทุกบทบาท (2026-11-17 — อัปเกรดจาก committee_relational.xlsx เต็มรูปแบบ) รับ roster ที่มาจาก
+ * findCommitteeRosterByCode_ (CommitteeMigration.gs, source of truth = CommitteeRoster) ตรงๆ — ทุกคณะแสดงประธาน
+ * กรรมการทุกคน เลขาทุกคน ผู้ช่วยเลขาทุกคนตามข้อมูลจริง (ไม่ตัดเหลือคนแรก ตามข้อกำหนด "ห้ามแสดงเฉพาะคณะแรกหรือ
+ * คนแรก") พร้อมตำแหน่งงาน+หน่วยงานต่อคน เรียงตาม ROLE_DISPLAY_ORDER_ (ประธาน->กรรมการ->เลขา->ผู้ช่วยเลขา->ไม่ระบุ)
+ * roster ว่าง [] (ไม่พบ committee_code นี้เลย) -> ข้อความ "ไม่พบข้อมูลคณะกรรมการของตำแหน่งนี้" ตามที่ผู้ใช้กำหนดเป๊ะ
+ * บทบาทที่ไม่มีข้อมูลจริงในคณะนี้ (เช่น ไม่มีผู้ช่วยเลขา) ไม่แสดงแถวนั้นเลย (ไม่ใส่ placeholder หลอกว่ามีแต่ไม่มี)
+ */
+function renderCommitteeRolesRowsHtml_(roster) {
+  if (!roster || !roster.length) {
+    return '<div class="pub-owner-row"><span class="pub-owner-value">ไม่พบข้อมูลคณะกรรมการของตำแหน่งนี้</span></div>';
+  }
+  return roster.map(function (group) {
+    var listHtml = '<ul class="pub-owner-member-list">' + group.entries.map(function (e) {
+      var metaParts = [e.jobTitle, e.organization].filter(Boolean).map(escapeHtml_);
+      return '<li><span class="pub-owner-member-name">' + escapeHtml_(e.name) + '</span>' +
+        (metaParts.length ? '<span class="pub-owner-member-meta">' + metaParts.join(' · ') + '</span>' : '') + '</li>';
+    }).join('') + '</ul>';
+    return '<div class="pub-owner-row"><span class="pub-owner-label">' + escapeHtml_(group.role) + '</span>' +
+      '<span class="pub-owner-value">' + listHtml + '</span></div>';
+  }).join('');
 }
 
 /**
@@ -2723,22 +2838,12 @@ function renderRegisterFormBody_(ss, values, errors, baseUrl) {
   // 2026-09-21: auto-suggest คณะกรรมการที่รับผิดชอบ (ChairMaster) ตามตำแหน่ง+ด้าน/สาขาที่เลือก — ฝัง lookup
   // ทั้งหมดเป็น JSON ให้ client JS ตัดสินใจแบบ reactive (ไม่มี AJAX ในระบบนี้) ฝั่ง backend validate ซ้ำเสมอที่
   // registerNewWork_ (resolveCommitteeForRegistration_ ใช้ logic เดียวกันเป๊ะ ไม่มี drift)
+  // 2026-11-18 รอบ 2 — committeeLookup ตอนนี้ฝัง roster เต็มทุก role_code มาด้วยแล้ว (buildCommitteeLookupForRegisterForm_
+  // อ่าน CommitteeSet/CommitteeAssignment/CommitteeMember ตรงๆ) เลขา/ผู้ช่วยเลขาอยู่ใน roster.SECRETARY/
+  // roster.ASSISTANT_SECRETARY ของแต่ละคณะอยู่แล้ว ไม่ต้อง mapping แยกจาก buildSecretaryLookupForRegisterForm_
+  // (CommitteeSecretaryMap/SecretaryMaster เดิม) อีกต่อไปสำหรับกล่อง "ผู้รับผิดชอบ" นี้ — ฟังก์ชันนั้นยังเก็บไว้
+  // ใช้กับ findChairAndSecretaryByCommitteeCode_ (หน้า Staff Detail งานที่บันทึกแล้ว, คนละ flow, ยังไม่แก้รอบนี้)
   var committeeLookup = buildCommitteeLookupForRegisterForm_(ss);
-  // 2026-11-02 — เพิ่มเลขาคู่กับประธาน (ผู้รับผิดชอบฝั่งซ้ายฟอร์ม) reuse source of truth เดิม
-  // (CommitteeSecretaryMap/SecretaryMaster) ไม่สร้าง mapping ใหม่ซ้ำ ดู buildSecretaryLookupForRegisterForm_
-  // (CommitteeMigration.gs) — log เตือนเฉพาะคณะที่มีประธานจริงแต่ยังไม่มีเลขาใน mapping (ข้อ 8 — Admin/Developer
-  // เห็นได้จาก Apps Script execution log ไม่ต้องสร้างชีต log ใหม่)
-  var secretaryLookup = buildSecretaryLookupForRegisterForm_(ss);
-  var committeeCodesMissingSecretary = [];
-  Object.keys(committeeLookup).forEach(function (profession) {
-    committeeLookup[profession].committees.forEach(function (c) {
-      if (c.chair_name && !secretaryLookup[c.committee_code]) committeeCodesMissingSecretary.push(c.committee_code);
-    });
-  });
-  if (committeeCodesMissingSecretary.length) {
-    Logger.log('[renderRegisterFormBody_] คณะกรรมการที่มีประธานแล้วแต่ยังไม่มีเลขาใน CommitteeSecretaryMap: ' +
-      committeeCodesMissingSecretary.join(', '));
-  }
 
   // 2026-10-07 — ข้อมูลหน่วยงาน Master Data เขตสุขภาพที่ 11 เดียวกัน ฝังเป็น JSON จัดกลุ่มตามประเภท (ไม่มี AJAX
   // client กรอง/เติม <datalist> เองจาก JSON ชุดนี้ตามประเภทที่เลือก — ห้ามโหลดทุกประเภทลง dropdown เดียวพร้อมกัน)
@@ -2785,19 +2890,23 @@ function renderRegisterFormBody_(ss, values, errors, baseUrl) {
     '</div>' +
     '<div class="field field-posno"><label>เลขตำแหน่งเดิม</label><input class="input" name="reg_position_no" value="' + v('position_no') + '"></div>' +
     '</div>' + // ปิด field-row-position
-    // 2026-11-02 — กล่อง "ผู้รับผิดชอบ" อยู่บรรทัดถัดจากแถวตำแหน่ง/สาขา เต็มความกว้าง (คงเดิม) รอบนี้แก้แค่
-    // ลำดับภายในกล่อง: dropdown "คณะกรรมการที่รับผิดชอบ" (โชว์เฉพาะโหมด manual — หลายคณะ) ต้องมาก่อนประธาน/เลขา
-    // เสมอ (เดิมอยู่ล่างสุด) + ประธาน/เลขาเปลี่ยนจากสองแถว stack เป็นแนวนอน 2 คอลัมน์บน desktop ตามที่ผู้ใช้ขอ
+    // 2026-11-18 รอบ 2 — กล่อง "ผู้รับผิดชอบ" ขยายจาก 2 ช่อง (ประธาน/เลขา คนเดียว) เป็น 4 ช่องครบทุก role_code
+    // (ประธาน/เลขา/กรรมการทุกคน/ผู้ช่วยเลขาทุกคน) ตามสเปคที่ผู้ใช้ให้ — reuse .reg-resp-cols เดิม (grid 2 คอลัมน์)
+    // 4 ช่องจะ wrap เป็น 2 แถว 2 คอลัมน์เอง (ประธาน|เลขา แถวบน, กรรมการ|ผู้ช่วยเลขา แถวล่าง) มือถือ 1 คอลัมน์เหมือนเดิม
     // ค่าเริ่มต้น "กำลังโหลดผู้รับผิดชอบ..." (ช่วงสั้นๆ ก่อน DOMContentLoaded ทำงาน) REG_RESPONSIBLE_SCRIPT_ คำนวณ/แสดงผลจริง
     '<div class="reg-responsible-box">' +
     '<div class="reg-section-title">ผู้รับผิดชอบ</div>' +
     '<div class="field" id="reg-committee-field" style="display:none">' +
     '<label>คณะกรรมการที่รับผิดชอบ</label><div id="reg-committee-info"></div></div>' +
     '<div class="reg-resp-cols">' +
-    '<div class="reg-resp-col"><div class="reg-resp-label">ประธานคณะกรรมการ</div>' +
-    '<div class="reg-resp-value reg-resp-empty" id="reg-chair-name">กำลังโหลดผู้รับผิดชอบ...</div></div>' +
-    '<div class="reg-resp-col"><div class="reg-resp-label">เลขา</div>' +
-    '<div class="reg-resp-value reg-resp-empty" id="reg-secretary-name">กำลังโหลดผู้รับผิดชอบ...</div></div>' +
+    '<div class="reg-resp-col"><div class="reg-resp-label">ประธานกรรมการ</div>' +
+    '<div class="reg-resp-value reg-resp-empty" id="reg-role-CHAIRMAN">กำลังโหลดผู้รับผิดชอบ...</div></div>' +
+    '<div class="reg-resp-col"><div class="reg-resp-label">เลขานุการ</div>' +
+    '<div class="reg-resp-value reg-resp-empty" id="reg-role-SECRETARY">กำลังโหลดผู้รับผิดชอบ...</div></div>' +
+    '<div class="reg-resp-col"><div class="reg-resp-label">กรรมการ</div>' +
+    '<div class="reg-resp-value reg-resp-empty" id="reg-role-MEMBER">กำลังโหลดผู้รับผิดชอบ...</div></div>' +
+    '<div class="reg-resp-col"><div class="reg-resp-label">ผู้ช่วยเลขานุการ</div>' +
+    '<div class="reg-resp-value reg-resp-empty" id="reg-role-ASSISTANT_SECRETARY">กำลังโหลดผู้รับผิดชอบ...</div></div>' +
     '</div>' + // ปิด reg-resp-cols
     '</div>' + // ปิด reg-responsible-box
     '</div>' + // ปิด reg-section "ข้อมูลบุคคล"
@@ -2846,7 +2955,6 @@ function renderRegisterFormBody_(ss, values, errors, baseUrl) {
     '<button class="btn-primary" type="submit">บันทึกและออกเลขติดตาม</button>' +
     '</form>' +
     '<script>var REG_COMMITTEE_LOOKUP_ = ' + JSON.stringify(committeeLookup) + ';' +
-    'var REG_SECRETARY_LOOKUP_ = ' + JSON.stringify(secretaryLookup) + ';' +
     'var REG_ORG_LOOKUP_ = ' + JSON.stringify(organizationLookup) + ';' +
     // Edit Mode (ข้อ 10) โหมด manual หลายคณะ — ค่าที่เคยเลือกไว้ (ผ่าน registerNewWork_ validate แล้วคืนกลับมา
     // ใน values.committee_code แม้ validate fail ด้วยเหตุอื่น) ให้ dropdown preselect + แสดงประธาน/เลขาทันที
@@ -2907,21 +3015,20 @@ var REG_DYNAMIC_SCRIPT_ = '' +
   '</script>';
 
 /**
- * ผู้รับผิดชอบ (ประธานคณะกรรมการ+เลขา) ตามตำแหน่ง+ด้าน/สาขาที่เลือก (2026-11-02 ตาม requirement ล่าสุด — เดิม
- * แสดงแค่ประธานในช่องเล็กๆ ใต้แถวตำแหน่ง ตอนนี้ย้ายไปกล่องซ้ายของฟอร์ม + เพิ่มเลขาคู่กัน) อ่าน
- * REG_COMMITTEE_LOOKUP_/REG_SECRETARY_LOOKUP_ ที่ฝังไว้ก่อนหน้า (buildCommitteeLookupForRegisterForm_/
- * buildSecretaryLookupForRegisterForm_, CommitteeMigration.gs) ไม่มี AJAX ทำงานฝั่ง client ล้วน backend
- * validate ซ้ำเสมอที่ registerNewWork_ (resolveCommitteeForRegistration_ — logic โหมดเดียวกันเป๊ะ, เลขาเป็นแค่
- * ข้อมูลแสดงผลอย่างเดียวไม่ validate/ไม่บันทึกเป็น field ใหม่ — ข้อ 9 ของ requirement)
+ * ผู้รับผิดชอบครบทุก role_code (2026-11-18 รอบ 2 ตาม requirement ล่าสุด — เดิมแสดงแค่ประธาน+เลขาคนเดียวต่อ role
+ * ตอนนี้ต้องแสดงกรรมการ/ผู้ช่วยเลขานุการ "ทุกคน" ไม่ใช่ตัวแทน 1 คน) อ่าน REG_COMMITTEE_LOOKUP_ ที่ฝังไว้ก่อนหน้า
+ * (buildCommitteeLookupForRegisterForm_, CommitteeMigration.gs — อ่าน CommitteeSet/CommitteeAssignment/
+ * CommitteeMember ตรงๆ ไม่ใช้ ChairMaster/CommitteeRoster) แต่ละคณะมี roster: {CHAIRMAN/MEMBER/SECRETARY/
+ * ASSISTANT_SECRETARY: [{name,title,org}, ...]} ครบทุก role_code เสมอ (array ว่างได้ ไม่ null) ไม่มี AJAX
+ * ทำงานฝั่ง client ล้วน backend validate ซ้ำเสมอที่ registerNewWork_ (resolveCommitteeForRegistration_ — logic
+ * โหมดเดียวกันเป๊ะ, roster เป็นแค่ข้อมูลแสดงผลอย่างเดียวไม่ validate/ไม่บันทึกเป็น field ใหม่)
  *
- * แยก responsibility ชัดตามข้อ 15 ของ requirement:
- *   resolveResponsible() = C. business lookup ล้วนๆ ไม่แตะ DOM เลย คืนผลลัพธ์ {mode, ...}
- *   renderResponsible()  = D. UI renderer รับผลลัพธ์มาเขียนลง DOM อย่างเดียว ไม่ค้นหา/คำนวณเอง
- * mode ที่เป็นไปได้: 'empty' (ยังไม่เลือกตำแหน่ง) / 'none' (ตำแหน่งนี้ไม่มีคณะกรรมการใน Master Data เลย) /
- * 'waiting' (โหมด specialty แต่ยังไม่มีสาขาที่ match — รอ) / 'manual' (หลายคณะ แยกไม่ได้อัตโนมัติ ต้องเลือกเอง
- * — เช่น "พยาบาลวิชาชีพ" จริงที่มี 7 คณะในข้อมูลจริง ไม่มีข้อความแยกในต้นฉบับ ยืนยันแล้วว่าห้าม auto-suggest,
- * ดู buildCommitteeLookupForRegisterForm_ — รอบนี้ไม่เปลี่ยน rule นี้ แค่เพิ่ม onchange ให้ dropdown เดิมอัปเดต
- * ประธาน/เลขาทันทีหลังเลือก ไม่ต้องรอ submit ก่อนถึงจะรู้) / 'resolved' (auto-resolve ได้ มีประธานแน่นอน)
+ * แยก responsibility ชัด: resolveResponsible() = business lookup ล้วนๆ ไม่แตะ DOM คืน {mode, roster|committees}
+ * renderRoster()/renderResponsible() = UI renderer เขียนลง DOM อย่างเดียว ไม่ค้นหา/คำนวณเอง ใช้ forEach/map/filter
+ * ล้วนทุกจุดที่ดึงสมาชิกจาก roster (ห้าม find()/[0]/คัดคนแรกคนเดียว — กรรมการ/ผู้ช่วยเลขาต้องเป็น list เสมอ)
+ * mode: 'empty' (ยังไม่เลือกตำแหน่ง) / 'none' (ตำแหน่งนี้ไม่มีคณะกรรมการใน Master Data เลย) / 'waiting' (โหมด
+ * specialty แต่ยังไม่มีสาขาที่ match) / 'manual' (หลายคณะ แยกไม่ได้อัตโนมัติ ต้องเลือกเอง) / 'resolved' (auto-resolve
+ * ได้ roster พร้อมแสดงทันที)
  */
 var REG_RESPONSIBLE_SCRIPT_ = '' +
   '<script>' +
@@ -2930,13 +3037,14 @@ var REG_RESPONSIBLE_SCRIPT_ = '' +
   'var specSel = document.getElementById("reg-specialty");' +
   'var committeeField = document.getElementById("reg-committee-field");' +
   'var infoDiv = document.getElementById("reg-committee-info");' +
-  'var chairEl = document.getElementById("reg-chair-name");' +
-  'var secEl = document.getElementById("reg-secretary-name");' +
-  'if (!posSel || !committeeField || !infoDiv || !chairEl || !secEl || typeof REG_COMMITTEE_LOOKUP_ === "undefined") return;' +
+  'var roleEls = {' +
+  'CHAIRMAN: document.getElementById("reg-role-CHAIRMAN"),' +
+  'SECRETARY: document.getElementById("reg-role-SECRETARY"),' +
+  'MEMBER: document.getElementById("reg-role-MEMBER"),' +
+  'ASSISTANT_SECRETARY: document.getElementById("reg-role-ASSISTANT_SECRETARY")' +
+  '};' +
+  'if (!posSel || !committeeField || !infoDiv || !roleEls.CHAIRMAN || typeof REG_COMMITTEE_LOOKUP_ === "undefined") return;' +
   'function escC(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); }' +
-  'function secretaryOf(committeeCode) {' +
-  'return (typeof REG_SECRETARY_LOOKUP_ !== "undefined" && REG_SECRETARY_LOOKUP_[committeeCode]) || null;' +
-  '}' +
   // C. resolveResponsible — business lookup ล้วนๆ ไม่แตะ DOM
   'function resolveResponsible() {' +
   'var posName = posSel.options[posSel.selectedIndex] ? posSel.options[posSel.selectedIndex].text : "";' +
@@ -2947,16 +3055,38 @@ var REG_RESPONSIBLE_SCRIPT_ = '' +
   'var match = entry.mode === "single" ? entry.committees[0] :' +
   'entry.committees.filter(function (c) { return c.key === (specSel ? specSel.value : ""); })[0];' +
   'if (!match) return { mode: "waiting" };' +
-  'return { mode: "resolved", chairName: match.chair_name, chairOrg: match.chair_org, secretary: secretaryOf(match.committee_code) };' +
+  'return { mode: "resolved", roster: match.roster };' +
   '}' +
-  'function setField(el, text, isEmpty) { el.textContent = text; el.className = "reg-resp-value" + (isEmpty ? " reg-resp-empty" : ""); }' +
-  'function setBothEmpty(text) { setField(chairEl, text, true); setField(secEl, text, true); }' +
-  // Edit Mode (ข้อ 10) — ค่าคณะกรรมการที่เคยเลือกไว้ (values.committee_code ฝั่ง server, คืนมาแม้ validate fail
+  // D. renderRoster — เขียนทุก role ลง DOM ล้างค่าเดิมก่อนเขียนใหม่เสมอ (ข้อ 12/13 ห้ามค้างค่าเดิม) ประธาน/เลขา
+  // แสดงทุกคนแบบ stack (ปกติ 1 คน แต่ข้อมูลผิดเกณฑ์ cardinality ชั่วคราวอาจมี 0/2+ คน ก็แสดงครบไม่ตัดทิ้ง) กรรมการ/
+  // ผู้ช่วยเลขาแสดงเป็น list ตัวเลขกำกับ (ข้อ 8 ของสเปค) ทุกจุดใช้ map()/forEach() ล้วน ไม่มี [0]/find() เลย (ข้อ 7)
+  'function personHtml(p) {' +
+  'return `<span class="pub-owner-member-name">` + escC(p && p.name || "ยังไม่ได้กำหนด") +' +
+  '`</span><span class="pub-owner-member-meta">` + escC(p && p.title || "ยังไม่ได้กำหนด") + ` · ` + escC(p && p.org || "ยังไม่ได้กำหนด") + `</span>`;' +
+  '}' +
+  'function fillStack(el, list) {' +
+  'if (!list || !list.length) { el.textContent = "ยังไม่ได้กำหนด"; el.className = "reg-resp-value reg-resp-empty"; return; }' +
+  'el.innerHTML = list.map(function (p) { return `<div class="reg-resp-person">` + personHtml(p) + `</div>`; }).join("");' +
+  'el.className = "reg-resp-value";' +
+  '}' +
+  'function fillList(el, list) {' +
+  'if (!list || !list.length) { el.textContent = "ยังไม่ได้กำหนด"; el.className = "reg-resp-value reg-resp-empty"; return; }' +
+  'el.innerHTML = `<ol class="reg-resp-list">` + list.map(function (p) { return `<li>` + personHtml(p) + `</li>`; }).join("") + `</ol>`;' +
+  'el.className = "reg-resp-value";' +
+  '}' +
+  'function renderRoster(roster) {' +
+  'fillStack(roleEls.CHAIRMAN, roster.CHAIRMAN);' +
+  'fillStack(roleEls.SECRETARY, roster.SECRETARY);' +
+  'fillList(roleEls.MEMBER, roster.MEMBER);' +
+  'fillList(roleEls.ASSISTANT_SECRETARY, roster.ASSISTANT_SECRETARY);' +
+  '}' +
+  'function setAllEmpty(text) {' +
+  'Object.keys(roleEls).forEach(function (k) { roleEls[k].textContent = text; roleEls[k].className = "reg-resp-value reg-resp-empty"; });' +
+  '}' +
+  // Edit Mode (ข้อ 14) — ค่าคณะกรรมการที่เคยเลือกไว้ (values.committee_code ฝั่ง server, คืนมาแม้ validate fail
   // ด้วยเหตุอื่น) ใช้ preselect ได้เฉพาะตอน sync ครั้งแรกหลังโหลดหน้าเท่านั้น (isInitialSync) — เปลี่ยนตำแหน่ง/
-  // สาขาเองหลังจากนั้นต้อง "ไม่" ใช้ค่านี้ซ้ำ กันชื่อชุดเดิมค้าง (ข้อ 9)
+  // สาขาเองหลังจากนั้นต้อง "ไม่" ใช้ค่านี้ซ้ำ กันชุดเดิมค้าง (ข้อ 12/13)
   'var isInitialSync = true;' +
-  // D. renderResponsible — รับผลลัพธ์มาแสดงอย่างเดียว ไม่ค้นหา/คำนวณเอง (ล้างค่าเดิมทุกครั้งก่อนเขียนใหม่เสมอ
-  // ด้วย textContent ตรงๆ — ไม่มีทางค้างค่าตำแหน่งก่อนหน้า ตามข้อ 6 ของ requirement)
   'function renderResponsible(result) {' +
   'if (result.mode === "manual") {' +
   'committeeField.style.display = "";' +
@@ -2964,35 +3094,31 @@ var REG_RESPONSIBLE_SCRIPT_ = '' +
   'var html = `<select class="input" name="reg_committee_code" id="reg-committee-code" required><option value="">เลือกคณะกรรมการ</option>`;' +
   'result.committees.forEach(function (c) {' +
   'var sel = c.committee_code === preselect ? " selected" : "";' +
-  'html += `<option value="` + escC(c.committee_code) + `"` + sel + `>ประธาน: ` + escC(c.chair_name) + ` (` + escC(c.chair_org) + `)</option>`;' +
+  'var chairLabel = (c.roster.CHAIRMAN || []).map(function (p) { return p.name; }).join(", ") || "ยังไม่ได้กำหนด";' +
+  'html += `<option value="` + escC(c.committee_code) + `"` + sel + `>ประธาน: ` + escC(chairLabel) + `</option>`;' +
   '});' +
   'infoDiv.innerHTML = html + `<p class="hint">ตำแหน่งนี้มีหลายคณะ ไม่สามารถจับคู่อัตโนมัติได้ กรุณาเลือกเอง</p>`;' +
   'function applyChosen(code) {' +
   'var chosen = result.committees.filter(function (c) { return c.committee_code === code; })[0];' +
-  'if (!chosen) { setBothEmpty("เลือกคณะกรรมการด้านบนก่อน"); return; }' +
-  'setField(chairEl, chosen.chair_name + (chosen.chair_org ? " (" + chosen.chair_org + ")" : ""), false);' +
-  'var sec = secretaryOf(chosen.committee_code);' +
-  'if (sec) setField(secEl, sec.name + (sec.org ? " (" + sec.org + ")" : ""), false);' +
-  'else setField(secEl, "ยังไม่ได้กำหนด", true);' +
+  'if (!chosen) { setAllEmpty("เลือกคณะกรรมการด้านบนก่อน"); return; }' +
+  'renderRoster(chosen.roster);' +
   '}' +
   'var preselectValid = result.committees.some(function (c) { return c.committee_code === preselect; });' +
-  'if (preselectValid) applyChosen(preselect); else setBothEmpty("เลือกคณะกรรมการด้านบนก่อน");' +
+  'if (preselectValid) applyChosen(preselect); else setAllEmpty("เลือกคณะกรรมการด้านบนก่อน");' +
   'document.getElementById("reg-committee-code").addEventListener("change", function (ev) { applyChosen(ev.target.value); });' +
   'return;' +
   '}' +
   'committeeField.style.display = "none"; infoDiv.innerHTML = "";' +
-  'if (result.mode === "empty") { setBothEmpty("เลือกตำแหน่งก่อน"); return; }' +
-  'if (result.mode === "waiting") { setBothEmpty("เลือก \\u0022ด้าน/สาขา\\u0022 ก่อน"); return; }' +
-  'if (result.mode === "none") { setBothEmpty("ยังไม่ได้กำหนดคณะกรรมการที่รับผิดชอบ"); return; }' +
-  'setField(chairEl, result.chairName + (result.chairOrg ? " (" + result.chairOrg + ")" : ""), false);' +
-  'if (result.secretary) setField(secEl, result.secretary.name + (result.secretary.org ? " (" + result.secretary.org + ")" : ""), false);' +
-  'else setField(secEl, "ยังไม่ได้กำหนด", true);' +
+  'if (result.mode === "empty") { setAllEmpty("เลือกตำแหน่งก่อน"); return; }' +
+  'if (result.mode === "waiting") { setAllEmpty("เลือก \\u0022ด้าน/สาขา\\u0022 ก่อน"); return; }' +
+  'if (result.mode === "none") { setAllEmpty(""); return; }' +
+  'renderRoster(result.roster);' +
   '}' +
   'function syncResponsible() { renderResponsible(resolveResponsible()); }' +
   'posSel.addEventListener("change", syncResponsible);' +
   'if (specSel) specSel.addEventListener("change", syncResponsible);' +
-  'syncResponsible();' + // Edit Mode (ข้อ 10) — ค่า position/specialty preselect จาก SSR แล้วเรียกทันทีตอนโหลดหน้า ไม่ต้องรอ change event
-  'isInitialSync = false;' + // ครั้งถัดไป (เปลี่ยนตำแหน่ง/สาขาเอง) ห้ามใช้ preselect เดิมซ้ำ (ข้อ 9)
+  'syncResponsible();' + // Edit Mode (ข้อ 14) — ค่า position/specialty preselect จาก SSR แล้วเรียกทันทีตอนโหลดหน้า ไม่ต้องรอ change event
+  'isInitialSync = false;' + // ครั้งถัดไป (เปลี่ยนตำแหน่ง/สาขาเอง) ห้ามใช้ preselect เดิมซ้ำ
   '});' +
   '</script>';
 
@@ -3212,55 +3338,9 @@ function renderRegisterSaveBounceBody_(baseUrl, workId, dateOrderWarning) {
     '})();</script>';
 }
 
-/**
- * Success Confirmation Page หลังบันทึกข้อมูลใหม่สำเร็จ (requirement ใหม่ 2026-11-05 — เดิมหน้านี้โชว์ QR + ลิงก์
- * "ลงทะเบียนรายการถัดไป", ระบบ QR ถูกถอดออกจาก flow นี้แล้วตามที่ระบุ ห้ามเพิ่มกลับมา)
- *
- * รับ "work" ที่โหลดสดจาก work_id ผ่าน findWorkById_ เดิม (เรียกจาก case 'register_success', Code.gs — ไม่ใช่
- * ค่าที่ client เดา/ไม่ใช่ค่าจาก input form เดิม ข้อ 8/9 "ต้องใช้ข้อมูลหลัง Save จริง") เพราะหน้านี้มาจาก GET
- * (reload ซ้ำได้ไม่จำกัดโดยไม่สร้าง record ใหม่ ดูคอมเมนต์ renderRegisterSaveBounceBody_ ด้านบน) ค่าทุกฟิลด์จึง
- * เป็นค่าที่ถูก Save ลงชีต Works จริงเท่านั้น (title_name/first_name/last_name/work_title/tracking_no)
- */
-function renderRegisterSuccessBody_(work, baseUrl, dateOrderWarning) {
-  var dateWarningHtml = dateOrderWarning
-    ? '<div class="warning-banner">วันที่ธุรการรับเรื่องไม่ควรก่อนวันที่ส่งหนังสือ กรุณาตรวจสอบข้อมูล</div>'
-    : '';
-
-  // ข้อ 23 — คำนำหน้า+ชื่อ+นามสกุลจริง ห้าม null/undefined/ว่างเปล่าโดยไม่มี fallback (รูปแบบต่อข้อความเดียวกับที่
-  // ใช้ทั่วระบบอยู่แล้ว — ดู LegacyMigration.gs/LegacyUpdate1012.gs: title_name+first_name+' '+last_name)
-  var ownerName = (String(work.title_name || '') + String(work.first_name || '') + ' ' + String(work.last_name || '')).trim() || '-';
-
-  // ข้อ 24 — ไม่มีชื่อผลงานจริง (ไม่ควรเกิดเพราะเป็นฟิลด์บังคับ แต่กันไว้) ไม่ต้อง render แถวนี้เลย ห้ามแสดง "-"
-  // icon &#128221; เดียวกับ summaryItem("ชื่อผลงาน", ...) ของ Owner Summary Card เดิม (renderOwnerDashboardBody_,
-  // OwnerAuth.gs) — reuse code point เดิมของระบบ ไม่คิดไอคอนใหม่
-  var workTitleRowHtml = work.work_title
-    ? regsuccessRow_('&#128221;', 'ชื่อผลงาน', escapeHtml_(work.work_title), '')
-    : '';
-
-  return '' +
-    dateWarningHtml +
-    '<div class="regsuccess-card">' +
-    '<div class="regsuccess-icon-ring"><div class="regsuccess-icon-circle" aria-hidden="true">&#10003;</div></div>' +
-    '<h1 class="regsuccess-title">บันทึกข้อมูลเรียบร้อยแล้ว</h1>' +
-    '<p class="regsuccess-desc">ระบบได้บันทึกข้อมูลผลงานเรียบร้อยแล้ว สามารถดูรายละเอียดหรือติดตามกระบวนการดำเนินงานได้</p>' +
-    '<div class="regsuccess-summary">' +
-    regsuccessRow_('&#128100;', 'ชื่อเจ้าของผลงาน', escapeHtml_(ownerName), '') +
-    workTitleRowHtml +
-    // ข้อ 25 — เลขทะเบียน (tracking_no จริงที่ backend สร้าง — ห้ามเลขบัตรประชาชน) ให้เด่นกว่าแถวอื่นเล็กน้อย
-    // icon &#128196; เดียวกับ summaryItem("เลขทะเบียน", ...) ของ Owner Summary Card เดิม
-    regsuccessRow_('&#128196;', 'เลขทะเบียน', escapeHtml_(work.tracking_no), ' regsuccess-tracking') +
-    '</div>' +
-    '<div class="regsuccess-actions">' +
-    '<a class="btn-primary regsuccess-btn regsuccess-btn-primary" target="_top" href="' + baseUrl + '?page=detail&id=' + encodeURIComponent(work.work_id) + '">' +
-    '<span class="regsuccess-btn-icon" aria-hidden="true">&#9881;</span>ดูกระบวนการดำเนินงาน</a>' +
-    '<a class="btn-outline regsuccess-btn regsuccess-btn-secondary" target="_top" href="' + baseUrl + '?page=registry">' +
-    '<span class="regsuccess-btn-icon" aria-hidden="true">&#9636;</span>กลับไปหน้ารายการ</a>' +
-    '</div>' +
-    '</div>';
-}
-
-/** แถวเดียวของ Summary Panel หน้า Success (icon container | label คงที่ | value) — reuse จุดเดียวกันทั้ง 3 แถว
- *  กันแก้ไม่ครบ/ลืมคลาสตกหล่น (ข้อ 6/7/8 ของ requirement ต้องหน้าตาเดียวกันทุกแถว ต่างกันแค่ icon/label/value) */
+/** แถวเดียวของ Summary Panel หน้า Success แบบเดิม (icon container | label คงที่ | value) — ไม่มีผู้เรียกแล้วหลัง
+ *  2026-11-18 รอบ 2 (renderRegisterSuccessBody_ เปลี่ยนไปใช้โครง Register-style ใหม่ทั้งหมด) ไม่ลบทิ้งตามธรรมเนียม
+ *  โปรเจกต์ เผื่ออ้างอิง/ย้อนกลับภายหลัง */
 function regsuccessRow_(iconHtml, label, valueHtmlEscaped, extraValueClass) {
   return '' +
     '<div class="regsuccess-row">' +
@@ -3270,12 +3350,179 @@ function regsuccessRow_(iconHtml, label, valueHtmlEscaped, extraValueClass) {
     '</div>';
 }
 
+/** 1 field read-only สำหรับ Success Page (label บน + กล่อง value พื้นอ่อน ไม่มี input/select/focus/arrow จริง) —
+ *  reuse .field เดิมเป๊ะ (Register form) แค่เปลี่ยน value เป็น <div class="ro-value"> แทน <input>/<select> (สเปคข้อ 5) */
+function regsuccessRoFieldHtml_(label, value) {
+  return '<div class="field"><label>' + escapeHtml_(label) + '</label><div class="ro-value">' + escapeHtml_(value || '-') + '</div></div>';
+}
+
+/** ชื่อ+ตำแหน่ง+หน่วยงาน 1 คน (สเปคข้อ 14) — reuse .pub-owner-member-name/.pub-owner-member-meta เดิม (Staff
+ *  Detail roster) "ยังไม่ได้กำหนด" ถ้าไม่มีข้อมูล ห้าม null/undefined/"-" (สเปคข้อ 17 ของ requirement ก่อนหน้า) */
+function regsuccessPersonHtml_(p) {
+  return '<span class="pub-owner-member-name">' + escapeHtml_((p && p.name) || 'ยังไม่ได้กำหนด') + '</span>' +
+    '<span class="pub-owner-member-meta">' + escapeHtml_((p && p.title) || 'ยังไม่ได้กำหนด') + ' &middot; ' + escapeHtml_((p && p.org) || 'ยังไม่ได้กำหนด') + '</span>';
+}
+function regsuccessRoleStackHtml_(list) {
+  if (!list || !list.length) return '<div class="reg-resp-value reg-resp-empty">ยังไม่ได้กำหนด</div>';
+  return '<div class="reg-resp-value">' + list.map(function (p) { return '<div class="reg-resp-person">' + regsuccessPersonHtml_(p) + '</div>'; }).join('') + '</div>';
+}
+function regsuccessRoleListHtml_(list) {
+  if (!list || !list.length) return '<div class="reg-resp-value reg-resp-empty">ยังไม่ได้กำหนด</div>';
+  return '<div class="reg-resp-value"><ol class="reg-resp-list">' + list.map(function (p) { return '<li>' + regsuccessPersonHtml_(p) + '</li>'; }).join('') + '</ol></div>';
+}
+/** กล่อง "ผู้รับผิดชอบ" ครบ 4 role (สเปคข้อ 6/8/9/12/13) — reuse .reg-responsible-box/.reg-resp-cols เดิมจากฟอร์ม
+ *  ลงทะเบียนเป๊ะ (4 ช่อง wrap เป็น 2x2 desktop, 1 column มือถือ อัตโนมัติจาก CSS เดิม ไม่ต้องเขียนใหม่) */
+function regsuccessResponsibleBoxHtml_(roster) {
+  return '' +
+    '<div class="reg-responsible-box">' +
+    '<div class="reg-section-title">ผู้รับผิดชอบ</div>' +
+    '<div class="reg-resp-cols">' +
+    '<div class="reg-resp-col"><div class="reg-resp-label">ประธานกรรมการ</div>' + regsuccessRoleStackHtml_(roster.CHAIRMAN) + '</div>' +
+    '<div class="reg-resp-col"><div class="reg-resp-label">เลขานุการ</div>' + regsuccessRoleStackHtml_(roster.SECRETARY) + '</div>' +
+    '<div class="reg-resp-col"><div class="reg-resp-label">กรรมการ</div>' + regsuccessRoleListHtml_(roster.MEMBER) + '</div>' +
+    '<div class="reg-resp-col"><div class="reg-resp-label">ผู้ช่วยเลขานุการ</div>' + regsuccessRoleListHtml_(roster.ASSISTANT_SECRETARY) + '</div>' +
+    '</div>' +
+    '</div>';
+}
+
+/**
+ * Success Page รอบ 2 (2026-11-18 ตาม requirement ใหม่ "หน้าสรุป+ดำเนิน Workflow ต่อได้ในหน้าเดียว") — แทนที่โครง
+ * การ์ดใหญ่กลางหน้าเดิม (icon ring + ปุ่ม 2 ปุ่มไปหน้าอื่น) ด้วย: 1) banner compact ด้านบน 2) การ์ด "ข้อมูลที่
+ * บันทึกแล้ว" รูปแบบเดียวกับฟอร์ม Register (read-only) + ผู้รับผิดชอบจาก WorkCommitteeSnapshot (ข้อ 7 — ห้ามใช้
+ * CommitteeSet/Assignment/Member เป็น source หลักที่นี่ ต้อง freeze ค่า ณ วันลงทะเบียน) 3) ตาราง "รายละเอียดขั้นตอน
+ * และการดำเนินการ" เดิมเป๊ะ reuse buildStaffWorkflowModel_/renderStaffWorkflowRowsTable_ ตรงๆ (ห้ามสร้าง renderer
+ * ใหม่ซ้ำ — ข้อ 1/22) ส่ง returnTo='register_success' ให้ฟอร์ม action ในตารางกลับมาหน้านี้เอง (ไม่กระเด้งไปหน้า
+ * detail) stepErrors/stepPrevValues/stepSuccessMessage ส่งต่อจาก Code.gs (renderRegisterSuccessAfterAction_) กรณี
+ * ทำ action ต่อจากหน้านี้แล้ว validate ไม่ผ่าน/สำเร็จ (pattern เดียวกับ renderStaffDetailAfterAction_ เดิม)
+ *
+ * "แก้ไขข้อมูล" (สเปคข้อ 33) — ยังไม่มี route/ฟีเจอร์ "แก้ไขรายการที่ลงทะเบียนแล้ว" อยู่ในระบบเลย (ตรวจแล้วทั้ง
+ * Code.gs/Register.gs ก่อนเขียน ไม่มีจุดไหนรองรับ) ไม่ใส่ปุ่มนี้รอบนี้ (ไม่ fabricate route ที่ไม่มีจริง) เหลือ 2
+ * ปุ่มที่มี route จริง — รายงานแยกให้ผู้ใช้ทราบว่าเป็นฟีเจอร์ใหม่ที่ต้องทำต่างหาก
+ */
+/**
+ * 2026-11-19 — requirement "Detail Page ใช้ renderer เดียวกับ Success Page": เดิม savedDataCardHtml (ข้อมูล
+ * บุคคล/ผู้รับผิดชอบ/หนังสือนำส่ง/ผลงาน/หน่วยงาน ในการ์ด "ข้อมูลที่บันทึกแล้ว") ถูกคำนวณอยู่ใน
+ * renderRegisterSuccessBody_ ตรงๆ จุดเดียว — แยกออกมาเป็นฟังก์ชันกลางนี้ (ตาม PART 24 ที่แนะนำ "component กลาง")
+ * ให้ renderWorkDetailBody_ เรียกใช้ตัวเดียวกัน ไม่ copy HTML ซ้ำอีกชุด (PART 25 "ห้าม Duplicate HTML") — รับแค่
+ * ss/work เพราะทุก field (personalInfo/responsibleBox จาก WorkCommitteeSnapshot ผ่าน
+ * resolveCommitteeRosterForSuccessPage_/forwardingInfo/workInfo/orgInfo) ไม่ขึ้นกับ mode (success/detail) เลย —
+ * ต่างกันแค่ Header/Context ที่ caller ใส่ก่อน-หลังเท่านั้นตามที่ระบุ (ข้อ 1 "ความแตกต่างควรมีเฉพาะ
+ * Header/Context เท่านั้น")
+ */
+function renderWorkSavedDataCard_(ss, work) {
+  // ข้อ 4/5 — "ข้อมูลบุคคล" reuse field-row-name/field-row-position เดิมเป๊ะจากฟอร์ม Register (ข้อ 37 acceptance
+  // test ต้อง visually เหมือนกัน) แค่เปลี่ยน <input>/<select> เป็น <div class="ro-value"> อ่านอย่างเดียว
+  var personalInfoHtml = '' +
+    '<div class="reg-section"><div class="reg-section-title">ข้อมูลบุคคล</div>' +
+    '<div class="field-row field-row-name">' +
+    regsuccessRoFieldHtml_('คำนำหน้าชื่อ', work.title_name) +
+    regsuccessRoFieldHtml_('ชื่อ', work.first_name) +
+    regsuccessRoFieldHtml_('นามสกุล', work.last_name) +
+    '</div>' +
+    '<div class="field-row field-row-position">' +
+    regsuccessRoFieldHtml_('ตำแหน่ง', work.position) +
+    regsuccessRoFieldHtml_('ด้าน/สาขา', work.specialty) +
+    regsuccessRoFieldHtml_('เลขตำแหน่งเดิม', work.position_no) +
+    '</div>' +
+    '<div class="field-row">' +
+    regsuccessRoFieldHtml_('เบอร์โทรติดต่อ', work.phone) +
+    '</div>' +
+    '</div>';
+
+  // ข้อ 6/7 — ผู้รับผิดชอบจาก WorkCommitteeSnapshot (resolveCommitteeRosterForSuccessPage_, CommitteeSetAdmin.gs
+  // — fallback CommitteeRoster+log ให้งานเก่าที่ไม่มี snapshot ตามข้อ 23 เอง ไม่ต้องเช็คซ้ำที่นี่)
+  var committeeResolved = resolveCommitteeRosterForSuccessPage_(ss, work);
+  var responsibleBoxHtml = regsuccessResponsibleBoxHtml_(committeeResolved.roster);
+
+  // ข้อ 16/17 — "ข้อมูลหนังสือนำส่ง" reuse field-row-forwarding เดิม วันที่แสดงเฉพาะวันที่ พ.ศ. (formatDateDDMMYYYYBuddhist_
+  // เดิม — ใช้จุดเดียวกับ revisionDueDateHtml ในหน้า Staff Detail อยู่แล้ว ไม่คำนวณวันที่ใหม่)
+  var forwardingInfoHtml = '' +
+    '<div class="reg-section"><div class="reg-section-title">ข้อมูลหนังสือนำส่ง</div>' +
+    '<div class="field-row field-row-forwarding">' +
+    regsuccessRoFieldHtml_('เลขที่หนังสือนำส่ง', work.forwarding_book_no) +
+    regsuccessRoFieldHtml_('วันที่ส่งหนังสือ', work.forwarding_book_date ? formatDateDDMMYYYYBuddhist_(work.forwarding_book_date) : '') +
+    regsuccessRoFieldHtml_('วันที่ธุรการรับเรื่อง', work.admin_received_date ? formatDateDDMMYYYYBuddhist_(work.admin_received_date) : '') +
+    '</div>' +
+    '</div>';
+
+  // ข้อ 18 — "ข้อมูลผลงาน" เต็มความกว้าง รองรับข้อความยาว (ro-value เดิม wrap ด้วย word-wrap อยู่แล้วจาก .field)
+  var workInfoHtml = '' +
+    '<div class="reg-section"><div class="reg-section-title">ข้อมูลผลงาน</div>' +
+    regsuccessRoFieldHtml_('ชื่อผลงาน', work.work_title) +
+    '</div>';
+
+  // ข้อ 19 — "ข้อมูลหน่วยงาน" reuse field-row-org เดิม (4 คอลัมน์: ประเภท/ชื่อ/จังหวัด/เบอร์โทร) — work.organization_type
+  // ไม่มีจริงใน Works (ไม่เคยถูก persist, เช็คจาก SHEET_HEADERS[SHEET.WORKS] แล้ว — ใช้แค่ตอน validate ตอน submit)
+  // ต้อง derive จาก work.organization_id ย้อนไปหา OrganizationMaster ตรงๆ (findOrganizationMasterById_ เดิม,
+  // Register.gs) งานเก่าก่อนมี organization_id (ยังไม่ผูก master) จะว่าง แสดง "-" ตามปกติ ไม่ครอบคลุมเพิ่ม
+  var orgMasterRow = work.organization_id ? findOrganizationMasterById_(ss, work.organization_id) : null;
+  var orgInfoHtml = '' +
+    '<div class="reg-section"><div class="reg-section-title">ข้อมูลหน่วยงาน</div>' +
+    '<div class="field-row field-row-org">' +
+    regsuccessRoFieldHtml_('ประเภทหน่วยงาน', orgMasterRow ? orgMasterRow.organization_type : '') +
+    regsuccessRoFieldHtml_('ชื่อหน่วยงาน', work.org_from) +
+    regsuccessRoFieldHtml_('จังหวัด', work.province) +
+    regsuccessRoFieldHtml_('เบอร์โทร', work.phone) +
+    '</div>' +
+    '</div>';
+
+  // ข้อ 14/20 — ทั้งหมดอยู่ใน card เดียว "ข้อมูลที่บันทึกแล้ว" ไม่ accordion เห็นทั้งหมดในครั้งเดียว
+  return '' +
+    '<div class="detail-card">' +
+    '<div class="reg-section-title" style="font-size:1.05rem;margin-bottom:10px">ข้อมูลที่บันทึกแล้ว</div>' +
+    personalInfoHtml + responsibleBoxHtml + forwardingInfoHtml + workInfoHtml + orgInfoHtml +
+    '</div>';
+}
+
+function renderRegisterSuccessBody_(ss, work, history, stationsMap, baseUrl, user, dateOrderWarning, stepErrors, stepPrevValues, stepSuccessMessage) {
+  var data = buildPublicResultData_(ss, work);
+  var model = buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user);
+
+  var dateWarningHtml = dateOrderWarning
+    ? '<div class="warning-banner">วันที่ธุรการรับเรื่องไม่ควรก่อนวันที่ส่งหนังสือ กรุณาตรวจสอบข้อมูล</div>'
+    : '';
+
+  // 2026-11-19 — requirement ล่าสุด ข้อ 1/2/4: ลบกล่อง "✓ บันทึกข้อมูลเรียบร้อยแล้ว" (เลขทะเบียน/เจ้าของผลงาน/
+  // สถานะปัจจุบัน) ทิ้งทั้งหมด ไม่ใช่แค่ซ่อน (ห้าม visibility:hidden ตามข้อ 9) — ไม่ render element นี้เลย ทำให้
+  // Card "ข้อมูลที่บันทึกแล้ว" ด้านล่างขยับขึ้นมาต่อใต้ Header ทันทีเอง (ไม่มี element คั่นเหลือพื้นที่ว่าง)
+  var savedDataCardHtml = renderWorkSavedDataCard_(ss, work);
+
+  // ข้อ 21/22/29 — ตาราง Workflow เดิมเป๊ะ ต่อทันทีใต้การ์ดข้อมูล ไม่ต้องกดปุ่มก่อน reuse renderStaffWorkflowRowsTable_
+  // ตรงๆ returnTo='register_success' ให้ action (state_transition/save_all_step_dates) กลับมาหน้านี้เอง (ดู Code.gs)
+  var stepSuccessHtml = stepSuccessMessage
+    ? '<div class="swfg-success-banner" id="swfg-success-banner">&#10003; ' + escapeHtml_(stepSuccessMessage) + '</div>'
+    : '';
+  var workflowTableHtml = stepSuccessHtml +
+    renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, user, baseUrl, stepErrors, stepPrevValues, model, 'register_success');
+  if (data.isLegacyImportOnly) workflowTableHtml += renderPubLegacyInfoBox_();
+
+  // ข้อ 33 — เหลือ 2 ปุ่มที่มี route จริง ("แก้ไขข้อมูล" ยังไม่มีฟีเจอร์แก้ไขการลงทะเบียนในระบบเลย ไม่ใส่ปุ่มที่ไม่มี
+  // ปลายทางจริงตามคำสั่ง "ห้ามแก้ด้วย hardcode"/"ต้องมาจาก relational master" ในเชิงเดียวกัน — ไม่ fabricate route)
+  var actionsHtml = '' +
+    '<div class="regsuccess-actions" style="margin-top:14px">' +
+    '<a class="btn-outline regsuccess-btn regsuccess-btn-secondary" target="_top" href="' + baseUrl + '?page=registry">' +
+    '<span class="regsuccess-btn-icon" aria-hidden="true">&#9636;</span>กลับไปหน้ารายการ</a>' +
+    '<a class="btn-primary regsuccess-btn regsuccess-btn-primary" target="_top" href="' + baseUrl + '?page=register">' +
+    '<span class="regsuccess-btn-icon" aria-hidden="true">&#10010;</span>บันทึกข้อมูลใหม่</a>' +
+    '</div>';
+
+  return '' +
+    dateWarningHtml +
+    '<div class="pub-compact swf-page">' +
+    savedDataCardHtml + workflowTableHtml + actionsHtml +
+    '</div>' +
+    STAFF_WORKFLOW_TOGGLE_SCRIPT_;
+}
+
 /* ---------- โซนผู้ดูแลระบบ (Admin) — Part 7 ---------- */
 
 var ADMIN_TABS_ = [
   { tab: 'overview', label: 'ภาพรวม' },
   { tab: 'stations', label: 'Workflow' },
   { tab: 'master', label: 'ข้อมูลหลัก' },
+  // 2026-11-17 (รอบ 2) — Admin CRUD คณะกรรมการเต็มรูปแบบ (CommitteeMember/CommitteeSet/CommitteeAssignment)
+  { tab: 'committee_members', label: 'บุคลากรคณะกรรมการ' },
+  { tab: 'committee_sets', label: 'ชุดคณะกรรมการ' },
   { tab: 'users', label: 'ผู้ใช้งาน' },
   { tab: 'audit', label: 'Audit Log' },
   { tab: 'report', label: 'รายงาน CSV' },
@@ -3458,6 +3705,243 @@ function renderMasterFormBody_(masterType, record, baseUrl, errors, prevValues) 
     '<p><a target="_top" href="' + baseUrl + '?page=admin&tab=master&type=' + masterType + '">&larr; กลับรายการ</a></p>';
 }
 
+/* ===== Admin: จัดการบุคลากรคณะกรรมการ (CommitteeMember) — 2026-11-17 รอบ 2 ===== */
+
+/** ตาราง CommitteeMember ทั้งหมด (active+inactive, inactive แสดงจาง) + ช่องค้นหา client-side ล้วน (ไม่เกิน ~150
+ *  แถว ไม่ต้อง server round-trip) + ลิงก์แก้ไข */
+function renderCommitteeMemberListBody_(rows, baseUrl) {
+  var rowsHtml = rows.map(function (m) {
+    var name = committeeMemberFullName_(m);
+    var rowCls = m.active ? '' : ' class="row-inactive"';
+    return '<tr' + rowCls + ' data-search="' + escapeHtml_((name + ' ' + m.job_title + ' ' + m.organization + ' ' + m.province).toLowerCase()) + '">' +
+      '<td>' + escapeHtml_(name) + (m.entity_type === 'office' ? ' <span class="tag-muted">ตำแหน่ง</span>' : '') + '</td>' +
+      '<td>' + escapeHtml_(m.job_title) + '</td><td>' + escapeHtml_(m.organization) + '</td><td>' + escapeHtml_(m.province) + '</td>' +
+      '<td>' + (m.active ? 'เปิด' : 'ปิด') + '</td>' +
+      '<td><a target="_top" href="' + baseUrl + '?page=admin&tab=committee_member_form&id=' + encodeURIComponent(m.member_id) + '">แก้ไข</a></td></tr>';
+  }).join('');
+
+  return '' + renderAdminTabs_('committee_members', baseUrl) +
+    '<p><a target="_top" class="btn-action btn-action-primary" href="' + baseUrl + '?page=admin&tab=committee_member_form">+ เพิ่มบุคลากร</a></p>' +
+    '<div class="field"><input class="input" id="cm-search" placeholder="ค้นหาชื่อ/ตำแหน่งงาน/หน่วยงาน/จังหวัด" oninput="cmFilterTable(this.value)"></div>' +
+    '<section class="metric-card"><div class="table-scroll"><table class="admin-table" id="cm-table">' +
+    '<thead><tr><th>ชื่อ</th><th>ตำแหน่งงาน</th><th>หน่วยงาน</th><th>จังหวัด</th><th>สถานะ</th><th></th></tr></thead>' +
+    '<tbody>' + (rowsHtml || '<tr><td colspan="6" class="empty">ยังไม่มีรายการ</td></tr>') + '</tbody></table></div></section>' +
+    '<script>function cmFilterTable(q){q=q.toLowerCase();document.querySelectorAll("#cm-table tbody tr").forEach(function(tr){' +
+    'var s=tr.getAttribute("data-search")||"";tr.style.display=(!q||s.indexOf(q)!==-1)?"":"none";});}</script>';
+}
+
+/** ฟอร์มสร้าง/แก้ไข CommitteeMember 1 คน (สเปคข้อ 7) — entity_type=office เก็บข้อความตำแหน่งที่ last_name
+ *  อย่างเดียว (ไม่มี prefix/first_name จริง ตามสเปคข้อ 6 ห้ามสร้างชื่อบุคคลแทน) deactivate เท่านั้น ไม่มี hard delete */
+function renderCommitteeMemberFormBody_(record, baseUrl, errors, prevValues) {
+  var isNew = !record;
+  var v = function (key) {
+    if (prevValues && key in prevValues) return prevValues[key];
+    return record ? record[key] : '';
+  };
+  var errorHtml = (errors && errors.length)
+    ? '<div class="error-banner"><ul>' + errors.map(function (m) { return '<li>' + escapeHtml_(m) + '</li>'; }).join('') + '</ul></div>'
+    : '';
+  var entityType = v('entity_type') || 'person';
+  var activeChecked = (prevValues && 'active' in prevValues) ? (prevValues.active === true || prevValues.active === '1') : (record ? !!record.active : true);
+  var prefixOptions = ['', 'นาย', 'นาง', 'นางสาว'].map(function (p) {
+    var sel = v('prefix') === p ? ' selected' : '';
+    return '<option value="' + p + '"' + sel + '>' + (p || '(ไม่มี)') + '</option>';
+  }).join('');
+
+  return errorHtml +
+    '<div class="pub-subheader">บุคลากรคณะกรรมการ</div>' +
+    '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form">' +
+    '<input type="hidden" name="form_action" value="committee_member_save">' +
+    '<input type="hidden" name="member_id" value="' + escapeHtml_(isNew ? '' : record.member_id) + '">' +
+    '<div class="field"><label>ประเภท</label>' +
+    '<label class="checkbox-row"><input type="radio" name="entity_type" value="person"' + (entityType !== 'office' ? ' checked' : '') + ' onchange="cmToggleEntityType(this)"> บุคคล</label>' +
+    '<label class="checkbox-row"><input type="radio" name="entity_type" value="office"' + (entityType === 'office' ? ' checked' : '') + ' onchange="cmToggleEntityType(this)"> แต่งตั้งโดยตำแหน่ง (ไม่มีชื่อบุคคล)</label></div>' +
+    '<div id="cm-person-fields" style="' + (entityType === 'office' ? 'display:none' : '') + '">' +
+    '<div class="field"><label>คำนำหน้า</label><select class="input" name="prefix">' + prefixOptions + '</select></div>' +
+    '<div class="field"><label>ชื่อ</label><input class="input" name="first_name" value="' + escapeHtml_(v('first_name')) + '"></div>' +
+    '<div class="field"><label>นามสกุล</label><input class="input" name="last_name_person" value="' + escapeHtml_(entityType === 'office' ? '' : v('last_name')) + '"></div>' +
+    '</div>' +
+    '<div id="cm-office-fields" style="' + (entityType === 'office' ? '' : 'display:none') + '">' +
+    '<div class="field"><label>ข้อความตำแหน่งที่ได้รับแต่งตั้ง</label><input class="input" name="last_name_office" value="' + escapeHtml_(entityType === 'office' ? v('last_name') : '') + '" placeholder="เช่น ผู้อำนวยการโรงพยาบาลสิชล"></div>' +
+    '</div>' +
+    '<div class="field"><label>ตำแหน่งงาน</label><input class="input" name="job_title" value="' + escapeHtml_(v('job_title')) + '"></div>' +
+    '<div class="field"><label>หน่วยงาน</label><input class="input" name="organization" value="' + escapeHtml_(v('organization')) + '"></div>' +
+    '<div class="field"><label>จังหวัด</label><input class="input" name="province" value="' + escapeHtml_(v('province')) + '"></div>' +
+    '<div class="field"><label>โทรศัพท์</label><input class="input" name="phone" value="' + escapeHtml_(v('phone')) + '"></div>' +
+    '<label class="checkbox-row"><input type="checkbox" name="active" value="1"' + (activeChecked ? ' checked' : '') + '> เปิดใช้งาน</label>' +
+    '<button class="btn-primary" type="submit">บันทึก</button>' +
+    '</form>' +
+    '<script>function cmToggleEntityType(radio){' +
+    'document.getElementById("cm-person-fields").style.display=(radio.value==="office")?"none":"";' +
+    'document.getElementById("cm-office-fields").style.display=(radio.value==="office")?"":"none";}' +
+    '(function(){var f=document.querySelector(\'form[method="post"]\');f.addEventListener("submit",function(){' +
+    'var isOffice=document.querySelector(\'input[name="entity_type"]:checked\').value==="office";' +
+    'var lnInput=document.createElement("input");lnInput.type="hidden";lnInput.name="last_name";' +
+    'lnInput.value=isOffice?document.querySelector(\'input[name="last_name_office"]\').value:document.querySelector(\'input[name="last_name_person"]\').value;' +
+    'f.appendChild(lnInput);});})();</script>' +
+    '<p><a target="_top" href="' + baseUrl + '?page=admin&tab=committee_members">&larr; กลับรายการ</a></p>';
+}
+
+/* ===== Admin: จัดชุดคณะกรรมการ (CommitteeSet + CommitteeAssignment) — 2026-11-17 รอบ 2 ===== */
+
+/** ตาราง CommitteeSet ทั้งหมด พร้อมสถานะผ่าน/ไม่ผ่านเกณฑ์ cardinality (สเปคข้อ 5) ให้ Admin ไล่แก้ได้ง่าย */
+function renderCommitteeSetListBody_(ss, sets, baseUrl) {
+  var positions = getActiveMasterRows_(ss, SHEET.MASTER_POSITIONS);
+  var positionNameByCode = {}; positions.forEach(function (p) { positionNameByCode[p.position_code] = p.position_name; });
+  var specialties = getActiveMasterRows_(ss, SHEET.MASTER_SPECIALTIES);
+  var specialtyNameByCode = {}; specialties.forEach(function (s) { specialtyNameByCode[s.specialty_code] = s.specialty_name; });
+
+  var rowsHtml = sets.map(function (s) {
+    var assignedByRole = {};
+    var grouped = findAssignmentsBySetGroupedByRole_(ss, s.committee_set_id);
+    ROLE_CODES_.forEach(function (role) { assignedByRole[role] = (grouped[role] || []).map(function (a) { return a.member_id; }); });
+    var cardinalityErrors = validateCommitteeSetCardinality_(assignedByRole);
+    var statusHtml = cardinalityErrors.length
+      ? '<span class="tag-danger" title="' + escapeHtml_(cardinalityErrors.join(' / ')) + '">ไม่ผ่านเกณฑ์</span>'
+      : '<span class="tag-ok">ผ่านเกณฑ์</span>';
+    return '<tr><td>' + escapeHtml_(positionNameByCode[s.position_id] || s.position_id) + '</td>' +
+      '<td>' + escapeHtml_(specialtyNameByCode[s.specialty_id] || s.specialty_id || '-') + '</td>' +
+      '<td>' + escapeHtml_(s.team_code) + '</td><td>' + escapeHtml_(s.team_name) + '</td>' +
+      '<td>' + statusHtml + '</td><td>' + (s.active ? 'เปิด' : 'ปิด') + '</td>' +
+      '<td><a target="_top" href="' + baseUrl + '?page=admin&tab=committee_set_form&id=' + encodeURIComponent(s.committee_set_id) + '">แก้ไข</a></td></tr>';
+  }).join('');
+
+  return '' + renderAdminTabs_('committee_sets', baseUrl) +
+    '<p><a target="_top" class="btn-action btn-action-primary" href="' + baseUrl + '?page=admin&tab=committee_set_form">+ สร้างชุดใหม่</a></p>' +
+    '<section class="metric-card"><div class="table-scroll"><table class="admin-table">' +
+    '<thead><tr><th>ตำแหน่ง</th><th>ด้าน/สาขา</th><th>รหัสทีม</th><th>ชื่อทีม</th><th>เกณฑ์</th><th>สถานะ</th><th></th></tr></thead>' +
+    '<tbody>' + (rowsHtml || '<tr><td colspan="7" class="empty">ยังไม่มีรายการ</td></tr>') + '</tbody></table></div></section>';
+}
+
+/** 1 แถวคนในฟอร์มชุดคณะกรรมการ (ใช้ทั้ง render ตอนโหลดหน้า และ clone ด้วย JS ตอนกด "+ เพิ่ม") */
+function renderCommitteeSetMemberRowHtml_(roleCode, memberId, memberLabel) {
+  return '<div class="cs-member-row">' +
+    '<input type="hidden" name="member_ids_' + roleCode + '[]" value="' + escapeHtml_(memberId || '') + '" class="cs-member-id">' +
+    '<input class="input cs-member-search" placeholder="ค้นหาชื่อ/ตำแหน่งงาน/หน่วยงาน" value="' + escapeHtml_(memberLabel || '') + '" autocomplete="off">' +
+    '<div class="cs-member-suggest"></div>' +
+    '<button type="button" class="btn-remove-row" onclick="this.closest(\'.cs-member-row\').remove()">ลบ</button>' +
+    '</div>';
+}
+
+/**
+ * ฟอร์มสร้าง/แก้ไขชุดคณะกรรมการเต็มรูปแบบ (สเปคข้อ 8-14) — ประธาน(1คน)/กรรมการ(3+)/เลขา(1คน)/ผู้ช่วยเลขา(2+)
+ * เพิ่ม/ลบแถวได้ไม่จำกัดด้วย vanilla JS ล้วน (ไม่มี AJAX ในระบบนี้ ตามธรรมเนียมเดิม) ค้นหาบุคคลจาก
+ * COMMITTEE_MEMBER_LOOKUP_ ที่ฝังเป็น JSON ครั้งเดียวตอนโหลดหน้า (เหมือน REG_ORG_LOOKUP_ เดิม) validate
+ * cardinality ฝั่ง server เท่านั้น (performCommitteeSetSave_) ฝั่ง client ไม่บล็อก submit (แค่ช่วยกรอก)
+ */
+function renderCommitteeSetFormBody_(ss, record, assignedByRoleExisting, baseUrl, errors, prevValues) {
+  var isNew = !record;
+  var v = function (key) {
+    if (prevValues && key in prevValues) return prevValues[key];
+    return record ? record[key] : '';
+  };
+  var errorHtml = (errors && errors.length)
+    ? '<div class="error-banner"><ul>' + errors.map(function (m) { return '<li>' + escapeHtml_(m) + '</li>'; }).join('') + '</ul></div>'
+    : '';
+  var activeChecked = (prevValues && 'active' in prevValues) ? (prevValues.active === true || prevValues.active === '1') : (record ? !!record.active : true);
+
+  var positions = getActiveMasterRows_(ss, SHEET.MASTER_POSITIONS).sort(function (a, b) { return Number(a.sort_order || 0) - Number(b.sort_order || 0); });
+  var positionOptions = positions.map(function (p) {
+    var sel = v('position_id') === p.position_code ? ' selected' : '';
+    return '<option value="' + escapeHtml_(p.position_code) + '"' + sel + '>' + escapeHtml_(p.position_name) + '</option>';
+  }).join('');
+
+  var specialties = getActiveMasterRows_(ss, SHEET.MASTER_SPECIALTIES);
+  var specialtiesByPosition = {};
+  specialties.forEach(function (s) { (specialtiesByPosition[s.position_code] = specialtiesByPosition[s.position_code] || []).push({ code: s.specialty_code, name: s.specialty_name }); });
+
+  var members = searchCommitteeMembers_(ss, '');
+  var memberLookup = members.map(function (m) {
+    return { id: m.member_id, label: m.fullName + (m.jobTitle || m.organization ? ' — ' + [m.jobTitle, m.organization].filter(Boolean).join(', ') : ''), search: (m.fullName + ' ' + m.jobTitle + ' ' + m.organization).toLowerCase() };
+  });
+
+  var roleSectionsHtml = ROLE_CODES_.map(function (role) {
+    var existingRows = (assignedByRoleExisting && assignedByRoleExisting[role]) || [];
+    var prevIds = prevValues && prevValues['member_ids_' + role];
+    var rowsHtml;
+    if (prevIds) {
+      rowsHtml = (Array.isArray(prevIds) ? prevIds : [prevIds]).map(function (id) {
+        var found = memberLookup.filter(function (m) { return m.id === id; })[0];
+        return renderCommitteeSetMemberRowHtml_(role, id, found ? found.label : id);
+      }).join('');
+    } else {
+      rowsHtml = existingRows.map(function (a) {
+        var label = a.member ? committeeMemberFullName_(a.member) + (a.member.job_title || a.member.organization ? ' — ' + [a.member.job_title, a.member.organization].filter(Boolean).join(', ') : '') : a.member_id;
+        return renderCommitteeSetMemberRowHtml_(role, a.member_id, label);
+      }).join('');
+    }
+    var minLabel = ROLE_CODE_EXACT_[role] ? ('ครบ ' + ROLE_CODE_MIN_[role] + ' คน') : ('อย่างน้อย ' + ROLE_CODE_MIN_[role] + ' คน');
+    return '<div class="cs-role-section">' +
+      '<div class="cs-role-title">' + escapeHtml_(ROLE_CODE_DISPLAY_TH_[role]) + ' <span class="hint-inline">(' + minLabel + ')</span></div>' +
+      '<div class="cs-member-rows" id="cs-rows-' + role + '">' + rowsHtml + '</div>' +
+      '<button type="button" class="btn-action" onclick="csAddMemberRow(\'' + role + '\')">+ เพิ่ม' + escapeHtml_(ROLE_CODE_DISPLAY_TH_[role]) + '</button>' +
+      '</div>';
+  }).join('');
+
+  return errorHtml +
+    '<div class="pub-subheader">จัดชุดคณะกรรมการ</div>' +
+    '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form" id="cs-form">' +
+    '<input type="hidden" name="form_action" value="committee_set_save">' +
+    '<input type="hidden" name="committee_set_id" value="' + escapeHtml_(isNew ? '' : record.committee_set_id) + '">' +
+    '<div class="field"><label>ตำแหน่ง</label><select class="input" name="position_id" id="cs-position" onchange="csUpdateSpecialtyOptions()">' +
+    '<option value="">-- เลือกตำแหน่ง --</option>' + positionOptions + '</select></div>' +
+    '<div class="field"><label>ด้าน/สาขา</label><select class="input" name="specialty_id" id="cs-specialty"></select></div>' +
+    '<div class="field-row">' +
+    '<div class="field"><label>รหัสทีม (team_code)</label><input class="input" name="team_code" value="' + escapeHtml_(v('team_code')) + '" placeholder="เช่น 1.1"></div>' +
+    '<div class="field"><label>ชื่อทีม (team_name)</label><input class="input" name="team_name" value="' + escapeHtml_(v('team_name')) + '"></div>' +
+    '</div>' +
+    '<label class="checkbox-row"><input type="checkbox" name="active" value="1"' + (activeChecked ? ' checked' : '') + '> เปิดใช้งานชุดนี้</label>' +
+    roleSectionsHtml +
+    '<button class="btn-primary" type="submit">บันทึกชุดคณะกรรมการ</button>' +
+    '</form>' +
+    '<p><a target="_top" href="' + baseUrl + '?page=admin&tab=committee_sets">&larr; ยกเลิก / กลับรายการ</a></p>' +
+    '<script>' +
+    'var COMMITTEE_MEMBER_LOOKUP_ = ' + JSON.stringify(memberLookup) + ';' +
+    'var CS_SPECIALTIES_BY_POSITION_ = ' + JSON.stringify(specialtiesByPosition) + ';' +
+    'var CS_SELECTED_SPECIALTY_ = ' + JSON.stringify(v('specialty_id') || '') + ';' +
+    COMMITTEE_SET_FORM_SCRIPT_ +
+    '</script>';
+}
+
+/** JS ล้วน (ไม่มี AJAX) — dependent specialty dropdown + dynamic add/remove member row + contains-match search
+ *  ต่อแถว (รองรับหลาย instance พร้อมกันในหน้าเดียว ตามสเปคข้อ 10/12 "เพิ่มได้ไม่จำกัด") */
+var COMMITTEE_SET_FORM_SCRIPT_ = '' +
+  'function csUpdateSpecialtyOptions(){' +
+  'var posSel=document.getElementById("cs-position");var specSel=document.getElementById("cs-specialty");' +
+  'var list=CS_SPECIALTIES_BY_POSITION_[posSel.value]||[];' +
+  'specSel.innerHTML="<option value=\\"\\">-- ไม่มี/ไม่ระบุ --</option>"+list.map(function(s){' +
+  'return "<option value=\\""+s.code+"\\""+(s.code===CS_SELECTED_SPECIALTY_?" selected":"")+">"+s.name+"</option>";}).join("");' +
+  '}' +
+  'csUpdateSpecialtyOptions();' +
+  'function csAddMemberRow(role){' +
+  'var container=document.getElementById("cs-rows-"+role);' +
+  'var div=document.createElement("div");div.className="cs-member-row";' +
+  'div.innerHTML="<input type=\\"hidden\\" name=\\"member_ids_"+role+"[]\\" value=\\"\\" class=\\"cs-member-id\\">" +' +
+  '"<input class=\\"input cs-member-search\\" placeholder=\\"ค้นหาชื่อ/ตำแหน่งงาน/หน่วยงาน\\" autocomplete=\\"off\\">" +' +
+  '"<div class=\\"cs-member-suggest\\"></div>" +' +
+  '"<button type=\\"button\\" class=\\"btn-remove-row\\" onclick=\\"this.closest(\'.cs-member-row\').remove()\\">ลบ</button>";' +
+  'container.appendChild(div);csBindRow(div);' +
+  '}' +
+  'function csBindRow(row){' +
+  'var input=row.querySelector(".cs-member-search");var hidden=row.querySelector(".cs-member-id");var suggest=row.querySelector(".cs-member-suggest");' +
+  'input.addEventListener("input",function(){' +
+  'var kw=input.value.trim().toLowerCase();hidden.value="";' +
+  'if(kw.length<1){suggest.classList.remove("open");suggest.innerHTML="";return;}' +
+  'var matches=COMMITTEE_MEMBER_LOOKUP_.filter(function(m){return m.search.indexOf(kw)!==-1;}).slice(0,20);' +
+  'suggest.innerHTML=matches.length' +
+  '?matches.map(function(m){return "<div class=\\"cs-suggest-item\\" data-id=\\""+m.id+"\\" data-label=\\""+m.label.replace(/"/g,"&quot;")+"\\">"+m.label+"</div>";}).join("")' +
+  ':"<div class=\\"cs-suggest-empty\\">ไม่พบ</div>";' +
+  'suggest.classList.add("open");' +
+  '});' +
+  'suggest.addEventListener("click",function(e){' +
+  'var item=e.target.closest(".cs-suggest-item");if(!item)return;' +
+  'hidden.value=item.getAttribute("data-id");input.value=item.getAttribute("data-label");' +
+  'suggest.classList.remove("open");suggest.innerHTML="";' +
+  '});' +
+  'document.addEventListener("click",function(e){if(!row.contains(e.target))suggest.classList.remove("open");});' +
+  '}' +
+  'document.querySelectorAll(".cs-member-row").forEach(csBindRow);';
+
 /** ตารางผู้ใช้งานทั้งหมด + ลิงก์แก้ไข */
 function renderAdminUsersBody_(users, baseUrl) {
   var rows = users.map(function (u) {
@@ -3610,6 +4094,9 @@ var STAFF_CSS_ = '' +
   // ให้ฟอร์มกระชับขึ้น, คำนำหน้าชื่อ+ชื่อ+นามสกุล อยู่บรรทัดเดียวกัน (สัดส่วน ~20/40/40 บน desktop)
   '.reg-section{margin-bottom:16px;}.reg-section:last-of-type{margin-bottom:0;}' +
   '.reg-section-title{font-size:.8rem;font-weight:700;color:var(--navy);margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border);letter-spacing:.2px;}' +
+  // 2026-11-18 — Success Page รอบ 2: กล่อง value อ่านอย่างเดียว (ไม่มี dropdown arrow/focus/date picker — สเปคข้อ 5)
+  // reuse ขนาด/font เดียวกับ .input เดิมเป๊ะ แค่พื้นหลังอ่อนกว่า+ไม่มีเส้นขอบเด่น ให้รู้ว่า "บันทึกแล้ว" ไม่ใช่กรอกได้
+  '.ro-value{font-family:inherit;font-size:.92rem;padding:9px 10px;border:1px solid transparent;border-radius:8px;background:#f2f6f7;color:var(--text);min-height:1.3em;word-wrap:break-word;}' +
   '.field-row-name .field-title{flex:1 1 110px;}' +
   '.field-row-name .field-first,.field-row-name .field-last{flex:2 1 140px;}' +
   // ตำแหน่ง | ด้าน/สาขา | เลขตำแหน่งเดิม บรรทัดเดียวกันบน desktop (2026-10-07 แก้ตาม requirement จริง — เดิม
@@ -3632,6 +4119,14 @@ var STAFF_CSS_ = '' +
   '.reg-resp-value{font-size:.95rem;font-weight:700;color:var(--navy);line-height:1.35;word-wrap:break-word;}' +
   // "กำลังโหลด...", "ยังไม่ได้กำหนด", "เลือกตำแหน่งก่อน" ฯลฯ — เบากว่าชื่อจริง ไม่ใช้สี navy เด่น (กันสับสนว่าเป็นชื่อจริง)
   '.reg-resp-value.reg-resp-empty{color:var(--muted);font-weight:600;}' +
+  // 2026-11-18 รอบ 2 — ประธาน/เลขาแสดงเป็น stack (ปกติ 1 คน, เผื่อข้อมูลเพี้ยนมีมากกว่านั้นก็ไม่ตัดทิ้ง) กรรมการ/
+  // ผู้ช่วยเลขาแสดงเป็น list ตัวเลขกำกับ (<ol>) reuse .pub-owner-member-name/.pub-owner-member-meta เดิม (หน้า
+  // Staff Detail roster) ให้หน้าตาสม่ำเสมอกันทั้งระบบ ไม่สร้าง style ชื่อ+ตำแหน่ง+หน่วยงานซ้ำใหม่
+  '.reg-resp-person{margin-bottom:6px;}' +
+  '.reg-resp-person:last-child{margin-bottom:0;}' +
+  '.reg-resp-list{margin:0;padding-left:20px;}' +
+  '.reg-resp-list li{margin-bottom:6px;}' +
+  '.reg-resp-list li:last-child{margin-bottom:0;}' +
   // 2026-10-20 — "ข้อมูลหนังสือนำส่ง" เลขหนังสือนำส่ง | วันที่ส่งหนังสือ | วันที่ธุรการรับเรื่อง สัดส่วน
   // 40:30:30 บน desktop ตามที่ผู้ใช้ขอ (ให้ fraction ตรงตัวเลยเพื่อสัดส่วนแม่นกว่า 1.4fr/1fr/1fr)
   '.field-row-forwarding{display:grid;grid-template-columns:4fr 3fr 3fr;gap:10px;}' +
@@ -3660,6 +4155,25 @@ var STAFF_CSS_ = '' +
   '.org-suggest-name{font-size:.86rem;font-weight:600;color:var(--text);}' +
   '.org-suggest-meta{font-size:.74rem;color:var(--muted);margin-top:1px;}' +
   '.org-suggest-empty{padding:12px;font-size:.82rem;color:var(--muted);text-align:center;}' +
+  // Admin: จัดชุดคณะกรรมการ (2026-11-17 รอบ 2) — dynamic member row + search suggest ต่อแถว (รองรับหลาย
+  // instance พร้อมกัน ต่างจาก org-suggest เดิมที่มีแค่ 1 instance ตายตัว)
+  '.cs-role-section{border-top:1px solid var(--border);padding-top:12px;margin-top:12px;}' +
+  '.cs-role-title{font-weight:700;color:var(--navy);margin-bottom:8px;}' +
+  '.hint-inline{font-weight:400;color:var(--muted);font-size:.82rem;}' +
+  '.cs-member-row{position:relative;display:flex;gap:8px;align-items:center;margin-bottom:8px;}' +
+  '.cs-member-row .cs-member-search{flex:1;}' +
+  '.btn-remove-row{border:1px solid var(--danger);color:var(--danger);background:#fff;border-radius:8px;padding:8px 12px;font-size:.8rem;flex-shrink:0;}' +
+  '.cs-member-suggest{position:absolute;left:0;right:46px;top:calc(100% + 2px);z-index:30;background:#fff;' +
+  'border:1px solid var(--border);border-radius:10px;max-height:240px;overflow-y:auto;box-shadow:0 6px 18px rgba(20,30,40,.12);display:none;}' +
+  '.cs-member-suggest.open{display:block;}' +
+  '.cs-suggest-item{padding:8px 12px;font-size:.84rem;cursor:pointer;border-bottom:1px solid var(--border);}' +
+  '.cs-suggest-item:last-child{border-bottom:none;}' +
+  '.cs-suggest-item:hover{background:#eaf6f6;}' +
+  '.cs-suggest-empty{padding:10px 12px;font-size:.82rem;color:var(--muted);}' +
+  '.tag-ok{background:#e8f6ee;color:#1f7a40;border-radius:6px;padding:2px 8px;font-size:.78rem;font-weight:600;}' +
+  '.tag-danger{background:#fdecec;color:var(--danger);border-radius:6px;padding:2px 8px;font-size:.78rem;font-weight:600;cursor:help;}' +
+  '.tag-muted{background:#eef1f3;color:var(--muted);border-radius:6px;padding:1px 6px;font-size:.72rem;}' +
+  '.row-inactive{opacity:.5;}' +
   // breakpoint 768px ตามที่ระบุเฉพาะแถว ตำแหน่ง/ด้าน-สาขา/เลขตำแหน่งเดิม (คนละ breakpoint จาก field-row อื่นๆ
   // ที่ stack ที่ 640px — ทำตามที่ผู้ใช้ระบุไว้ตรงๆ)
   '@media (max-width:768px){.field-row-position{grid-template-columns:1fr;}}' +
@@ -4016,6 +4530,11 @@ var PUBLIC_CSS_ = '' +
   '.pub-owner-row:first-of-type{border-top:none;padding-top:0;}' +
   '.pub-owner-label{color:var(--muted);flex-shrink:0;}' +
   '.pub-owner-value{font-weight:600;color:var(--text);text-align:right;}' +
+  // รายชื่อ "กรรมการ" หลายคน (Group C, 2026-11-16) — ไม่มี bullet, ชื่อละบรรทัด ชิดขวาเหมือน value ปกติ
+  '.pub-owner-member-list{list-style:none;margin:0;padding:0;}' +
+  '.pub-owner-member-list li{line-height:1.5;}' +
+  '.pub-owner-member-name{display:block;}' +
+  '.pub-owner-member-meta{display:block;color:var(--muted);font-size:.78em;font-weight:400;}' +
   '.pub-note-box p{margin:0;font-size:.84rem;line-height:1.5;color:var(--text);}' +
   '.pub-back-link{text-align:center;margin-top:2px;min-height:36px;display:flex;align-items:center;justify-content:center;}' +
   '.pub-back-link a{color:var(--muted);font-size:.8rem;}' +
@@ -4290,10 +4809,16 @@ var PUBLIC_CSS_ = '' +
   '.owner-tl-toggle-summary{cursor:pointer;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;' +
   'gap:10px;list-style:none;}' +
   '.owner-tl-toggle-summary::-webkit-details-marker{display:none;}' +
+  '.owner-tl-toggle-summary:hover{background:var(--bg);}' +
   '.owner-tl-toggle-summary:focus-visible{outline:2px solid var(--teal);outline-offset:-2px;}' +
   '.owner-tl-toggle-text{display:flex;flex-direction:column;gap:2px;min-width:0;}' +
   '.owner-tl-toggle .owner-tl-section-title{margin-bottom:0;}' +
   '.owner-tl-toggle-sub{font-size:.78rem;color:var(--muted);}' +
+  // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 4 — reuse .owner-toggle-open-text/.owner-toggle-closed-text เดิม
+  // (เดิม scope เฉพาะใต้ .owner-detail-toggle) ขยาย selector ให้ใช้ใต้ .owner-tl-toggle ได้ด้วย ไม่สร้าง class ใหม่
+  '.owner-tl-toggle .owner-toggle-open-text{display:none;}' +
+  '.owner-tl-toggle[open] .owner-toggle-open-text{display:inline;}' +
+  '.owner-tl-toggle[open] .owner-toggle-closed-text{display:none;}' +
   '.owner-tl-toggle-arrow{font-size:.7rem;color:var(--muted);flex-shrink:0;transition:transform .2s ease;}' +
   '.owner-tl-toggle[open] .owner-tl-toggle-arrow{transform:rotate(180deg);}' +
   '.owner-tl-toggle .owner-tl-wrap{padding:0 14px 14px;animation:ownerTlToggleFadeIn .2s ease;}' +
@@ -4431,6 +4956,11 @@ var PUBLIC_CSS_ = '' +
   '.swfg-header-icon{font-size:1rem;}' +
   '.swfg-success-banner{background:#e3f6e8;color:#166534;border:1px solid var(--done);border-radius:10px;' +
   'padding:9px 14px;font-size:.85rem;font-weight:600;margin-bottom:12px;}' +
+  // 2026-11-18 — Success Page รอบ 2 banner compact ด้านบน (สเปคข้อ 3 — ห้าม Card สูงใหญ่แบบเดิม) reuse สี/เส้นขอบ
+  // .swfg-success-banner เดิมเป๊ะ แค่เพิ่ม layout ภายในสำหรับ 3 แถวข้อมูล (เลขทะเบียน/เจ้าของผลงาน/สถานะปัจจุบัน)
+  '.regsuccess-compact-banner{font-size:.9rem;}' +
+  '.regsuccess-compact-head{font-weight:700;font-size:.95rem;margin-bottom:4px;}' +
+  '.regsuccess-compact-row{font-weight:400;line-height:1.5;}' +
   '.swfg-wrap{overflow-x:auto;}' + // ข้อ 30 — scroll แนวนอนเฉพาะตารางนี้เท่านั้น ไม่ใช่ทั้งหน้า
   // ข้อ 24/25 — minmax(0,1fr) (ไม่ fix ขั้นต่ำต่อคอลัมน์) ให้ 10 คอลัมน์หดได้จริงพอดี container บนจอ 1366px
   // ไม่ต้อง scroll (ตามที่ระบุตรงๆ) .swfg-wrap ยังมี overflow-x:auto ไว้เป็น safety net เฉพาะจอที่แคบกว่านั้นมาก
@@ -4510,7 +5040,16 @@ PUBLIC_CSS_ += '' +
   '.swft-result-badge-revision2{background:#fbecc0;color:#8a6300;border-color:#f3dd96;}' +
   '.swft-result-badge-revision3{background:#f3dd96;color:#6b4e00;border-color:#e8c547;}' +
   '.swft-result-badge-neutral{background:#eef1f3;color:var(--muted);border-color:var(--border);}' +
+  // 2026-11-19 — PART H: วันครบกำหนดแก้ไข ต่อท้าย badge ผล 7.2/7.3 ในคอลัมน์เดียวกัน (ไม่มีคอลัมน์แยก)
+  '.swft-result-due{font-size:.72rem;color:var(--muted);margin-top:3px;}' +
   '.swft-col-date .swfg-input{height:34px;}' + // ข้อ 7 — ปกติไม่สูงเกินแถว ยกเว้น branch row (ข้อ 7 ข้อยกเว้น)
+  // 2026-11-19 — คอลัมน์ "เลขหนังสือ" ใหม่ (ความกว้างเดียวกับคอลัมน์วันที่) + กล่อง checkbox step 4-6 (PART E) +
+  // ข้อความ read-only ของ step 1 (PART A, ไม่มี input ให้แก้)
+  '.swft-col-bookno .swfg-input{height:34px;}' +
+  '.swft-checkbox-label{display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--text);cursor:pointer;}' +
+  '.swft-checkbox-label input[disabled]{cursor:not-allowed;}' +
+  '.swft-readonly-cell{display:inline-block;}' +
+  '.swft-field-caption{font-size:.72rem;color:var(--muted);margin-bottom:2px;}' +
   '.swft-col-history{color:var(--muted);font-size:.78rem;text-align:center;}' + // ข้อ 17/34 — ข้อความสั้น ไม่โชว์รายละเอียดในเซลล์
   '.swft-col-detail{text-align:center;}' +
   '.swft-detail-btn{font-size:.72rem;padding:4px 10px;border-radius:8px;}' + // ข้อ 18 — outline blue compact (.btn-outline เดิม)

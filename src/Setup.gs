@@ -423,6 +423,30 @@ function migrateAddWorksColumns_() {
   Logger.log('เพิ่มคอลัมน์ใหม่ในชีต Works: ' + newCols.join(', ') + ' (ที่ตำแหน่งคอลัมน์ ' + (realHeaderLen + 1) + ')');
 }
 
+/**
+ * 2026-11-19 — เหมือน migrateAddWorksColumns_ เป๊ะ (เทียบ header จริงกับ SHEET_HEADERS ปัจจุบัน เติมเฉพาะส่วน
+ * ที่ขาด) แต่ใช้กับชีต StatusHistory แทน — ต้องรันก่อนใช้งาน field "เลขหนังสือ" ใหม่ (book_no คอลัมน์ใหม่,
+ * requirement "มาตรฐานตารางขั้นตอน") ไม่งั้น appendRowByHeader_/updateSheetRowByKey_ เขียนคอลัมน์นี้ไม่ได้จริง
+ * (header ไม่มีในชีต) idempotent รันซ้ำได้ ไม่มี underscore ต่อท้าย — ขึ้น dropdown "เรียกใช้ฟังก์ชัน" ได้ตรงๆ
+ */
+function migrateAddStatusHistoryBookNoColumn() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(SHEET.STATUS_HISTORY);
+  var lastCol = sheet.getLastColumn();
+  var liveHeadersRaw = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  var realHeaderLen = liveHeadersRaw.length;
+  while (realHeaderLen > 0 && !liveHeadersRaw[realHeaderLen - 1]) realHeaderLen--;
+  var liveHeaders = liveHeadersRaw.slice(0, realHeaderLen);
+  var newCols = SHEET_HEADERS[SHEET.STATUS_HISTORY].filter(function (h) { return liveHeaders.indexOf(h) === -1; });
+  if (!newCols.length) {
+    Logger.log('ชีต StatusHistory มีคอลัมน์ครบตาม SHEET_HEADERS ปัจจุบันแล้ว — ข้าม');
+    return;
+  }
+  sheet.getRange(1, realHeaderLen + 1, 1, newCols.length).setValues([newCols]);
+  sheet.getRange(1, realHeaderLen + 1, 1, newCols.length).setFontWeight('bold');
+  Logger.log('=== migrateAddStatusHistoryBookNoColumn เสร็จ — เพิ่มคอลัมน์ใหม่ในชีต StatusHistory: ' + newCols.join(', ') + ' (ที่ตำแหน่งคอลัมน์ ' + (realHeaderLen + 1) + ') ===');
+}
+
 /** สร้าง+seed ชีต Master Data ใหม่ — ข้ามการ seed ถ้าชีตมีข้อมูลอยู่แล้ว (MasterMedicalDomains/Specialties
  *  เก็บไว้เป็นหลักฐานเดิม ไม่ลบ แต่เลิก seed/อ้างอิงต่อแล้ว 2026-09-15 รอบ 3 — ดูเหตุผลที่ Constants.gs) */
 function migrateAddMasterDataSheets_() {
@@ -1036,6 +1060,17 @@ function migrateAddOrganizationMaster() {
   // SHEET_HEADERS[SHEET.ORGANIZATION_MASTER] อยู่แล้วตอนสร้างไฟล์ seed
   sheet.getRange(2, 1, rows.length, rows[0].length).setValues(rows);
   Logger.log('=== seed OrganizationMaster สำเร็จ: ' + rows.length + ' หน่วยงาน (เขตสุขภาพที่ 11 เท่านั้น) ===');
+}
+
+/**
+ * คณะกรรมการ relational ใหม่ (2026-11-18 — ดู CommitteeSetAdmin.gs/Register.gs) รันครั้งเดียวจาก Editor
+ * บนชีตจริง: เพิ่มคอลัมน์ committee_set_id ใน Works (reuse migrateAddWorksColumns_() เดิม) wrapper สาธารณะ
+ * ตาม pattern เดียวกับ migrateOwnerLoginFeature()/migrateAddRevisionDueDateColumn() ด้านบน (migrateAddWorksColumns_
+ * มี _ ต่อท้ายจึงไม่ขึ้นใน dropdown ของ Editor) idempotent รันซ้ำได้
+ */
+function migrateAddCommitteeSetIdColumn() {
+  migrateAddWorksColumns_();
+  Logger.log('=== migrateAddCommitteeSetIdColumn เสร็จ — เพิ่มคอลัมน์ committee_set_id ใน Works เรียบร้อย (หรือมีอยู่แล้วข้ามไป) ===');
 }
 
 /**

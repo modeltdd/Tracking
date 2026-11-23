@@ -125,23 +125,29 @@ function registerNewWork_(ss, user, e) {
     }
   }
 
-  // 2026-09-21: เชื่อมโยงกับคณะกรรมการจริง (ChairMaster) — คำนวณ/validate เสมอฝั่ง backend ไม่เชื่อ client
-  // (ดู resolveCommitteeForRegistration_ ใน CommitteeMigration.gs สำหรับที่มาของ 4 โหมด)
+  // 2026-09-21: เชื่อมโยงกับคณะกรรมการจริง — คำนวณ/validate เสมอฝั่ง backend ไม่เชื่อ client (ดู
+  // resolveCommitteeForRegistration_ ใน CommitteeMigration.gs สำหรับที่มาของ 4 โหมด) 2026-11-18 — เพิ่ม
+  // committee_set_id (FK ไป CommitteeSet จริง ใช้เขียน WorkCommitteeSnapshot ด้านล่าง) คู่กับ committee_code
+  // เดิม (ยังคำนวณ/เก็บต่อไปเหมือนเดิม ไม่ลบ)
   values.committee_code = '';
+  values.committee_set_id = '';
   if (positionRow) {
     var committeeResolution = resolveCommitteeForRegistration_(ss, values.position, values.specialty);
     if (committeeResolution.mode === 'single' || committeeResolution.mode === 'specialty') {
       values.committee_code = committeeResolution.committee.committee_code;
+      values.committee_set_id = committeeResolution.committee.committee_set_id || '';
     } else if (committeeResolution.mode === 'manual') {
       var chosenCommittee = String(p.reg_committee_code || '').trim();
       var validCodes = committeeResolution.committees.map(function (c) { return c.committee_code; });
+      var chosenEntry = committeeResolution.committees.filter(function (c) { return c.committee_code === chosenCommittee; })[0];
       if (!chosenCommittee || validCodes.indexOf(chosenCommittee) === -1) {
         errors.push('ตำแหน่งนี้มีหลายคณะกรรมการ ไม่สามารถจับคู่อัตโนมัติได้ กรุณาเลือกคณะกรรมการที่รับผิดชอบ');
       } else {
         values.committee_code = chosenCommittee;
+        values.committee_set_id = chosenEntry ? (chosenEntry.committee_set_id || '') : '';
       }
     }
-    // mode 'none' — ตำแหน่งนี้ยังไม่มีคณะกรรมการในระบบ ไม่บังคับ ปล่อย committee_code ว่าง
+    // mode 'none' — ตำแหน่งนี้ยังไม่มีคณะกรรมการในระบบ ไม่บังคับ ปล่อย committee_code/committee_set_id ว่าง
   }
 
   if (errors.length) {
@@ -151,6 +157,29 @@ function registerNewWork_(ss, user, e) {
   var station = getFirstActiveStation_(ss);
   var trackingNo = nextTrackingNo_(ss);
   var qrToken = generateUniqueQrToken_(ss);
+
+  // 2026-11-19 — requirement "Workflow สมอกเทสต์ Step 1→7": business rule ที่ผู้ใช้ยืนยันเองใน PART 1 ("Expected
+  // สำหรับ record ใหม่ตามระบบปัจจุบัน: Step 1 อาจ completed จากข้อมูล Register, Step 2 = current") — ก่อนแก้
+  // ตรวจพบว่า current_station_key เดิมเริ่มที่ station แรกจริง (s1 "รับเรื่องจากหน่วยงาน") แล้ว "ค้าง" ที่ s1 รอ
+  // ให้ Staff กดเปลี่ยนสถานะเองในตาราง Workflow — แต่ Step 1 (STEP_FIELD_CONFIG_ mode 'readonly_register',
+  // CommitteeSetAdmin.gs/Views.gs) ไม่มี control ให้กดเลย (อ่านอย่างเดียวจาก Register ตามที่สเปครอบก่อนขอ) ทำให้
+  // ไม่มีทางขยับสถานะออกจาก s1 ได้จากหน้า UI เลย — เป็น root cause จริงของ "เพิ่มวันที่/ดำเนิน Step ถัดไปไม่ได้"
+  // (ไม่ใช่ disabled/readonly/CSS/permission ผิดอย่างที่สงสัยไว้ — ยืนยันจากโค้ดจริง)
+  //
+  // แก้โดย auto-fire transition เดียวที่ออกจาก station แรกทันทีตอนลงทะเบียน (ข้อมูลที่ต้องใช้มาจากฟอร์ม Register
+  // ครบอยู่แล้ว ไม่ต้องให้ Staff กดซ้ำ — ตรงตามที่ระบุ) เฉพาะกรณี "ทางออกเดียวจริง ไม่แตกสาย" เท่านั้น (เช็คจาก
+  // WorkflowTransitions ชีตจริง ไม่เดา/ไม่ fix เป็น 's1'/'s2' ตรงๆ) ถ้าในอนาคต business rule เปลี่ยนให้ station
+  // แรกแตกสายจริง โค้ดนี้จะไม่ auto-fire ให้เอง (กันข้าม transition/เดาผลตามข้อ "ห้ามแก้เพื่อ test แบบลัด") work
+  // จะค้างที่ station แรกแบบเดิมให้ Staff ตัดสินใจเอง — ไม่ใช่ state transition ใหม่ที่คิดขึ้น เป็น transition
+  // เดิมที่มีอยู่แล้วจริงในชีต (s1_s2 "รับเอกสารและเริ่มตรวจสอบ") แค่เรียกให้ทันทีเท่านั้น
+  var autoAdvanceTransitions = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS))
+    .filter(function (t) { return t.active && t.from_state === station.station_key; });
+  var autoAdvanceTransition = autoAdvanceTransitions.length === 1 ? autoAdvanceTransitions[0] : null;
+  var effectiveStation = station;
+  if (autoAdvanceTransition) {
+    var nextStationDef = getStationsMap_(ss)[autoAdvanceTransition.to_state];
+    if (nextStationDef) effectiveStation = nextStationDef;
+  }
 
   var workId = Utilities.getUuid();
   var nowTs = now_();
@@ -177,13 +206,13 @@ function registerNewWork_(ss, user, e) {
     email: '', // 2026-10-07 ตัดออกจากฟอร์มแล้วเช่นกัน — คอลัมน์เดิมยังอยู่ งานเก่าที่เคยมีอีเมลไม่ถูกแตะ
     cover_image_url: '',
     received_date: nowTs,
-    current_station_key: station.station_key,
-    current_status_public: station.public_status,
+    current_station_key: effectiveStation.station_key,
+    current_status_public: effectiveStation.public_status,
     handoff_pending: false,
-    current_owner_org: station.org,
+    current_owner_org: resolveResponsibleOrg_(effectiveStation, { org_from: values.org_from }),
+    next_step_text: effectiveStation.public_hint || '',
     current_handler_name: user.display_name || user.user_email,
     updated_at: nowTs,
-    next_step_text: '',
     created_by: user.user_email,
     created_at: nowTs,
     position_no: values.position_no,
@@ -192,12 +221,17 @@ function registerNewWork_(ss, user, e) {
     province: values.province,
     specialty: values.specialty,
     committee_code: values.committee_code,
+    committee_set_id: values.committee_set_id,
     organization_id: values.organization_id,
     organization_code: values.organization_code,
     forwarding_book_no: values.forwarding_book_no,
     forwarding_book_date: forwardingBookDateObj || '',
     admin_received_date: adminReceivedDateObj || '',
   });
+
+  // 2026-11-18 — บันทึก snapshot รายชื่อคณะกรรมการ ณ ขณะนี้ (สเปคข้อ 20/21) ครั้งเดียวตอนลงทะเบียน ไม่เขียนซ้ำ/
+  // ไม่แก้ย้อนหลังแม้ Admin เปลี่ยนชุดภายหลัง — ไม่มีผลถ้า committee_set_id ว่าง (ดู writeWorkCommitteeSnapshot_)
+  writeWorkCommitteeSnapshot_(ss, workId, values.committee_set_id);
 
   var historySheet = ss.getSheetByName(SHEET.STATUS_HISTORY);
   appendRowByHeader_(historySheet, SHEET_HEADERS[SHEET.STATUS_HISTORY], {
@@ -217,7 +251,34 @@ function registerNewWork_(ss, user, e) {
     revision_due_date: '',
     attachment_url: '',
     created_at: nowTs,
+    book_no: '',
   });
+
+  // 2026-11-19 — เขียนแถวประวัติที่สองต่อทันที เฉพาะกรณี auto-fire transition จริง (effectiveStation !== station,
+  // ดูคอมเมนต์เต็มที่คำนวณ effectiveStation ด้านบน) ให้ StatusHistory ยังเห็นครบทั้ง "ได้รับเรื่องแล้ว" (s1) และ
+  // "เข้าสู่การตรวจสอบแล้ว" (s2) เป็น 2 แถวจริงตามลำดับเวลาเดียวกับ performStateTransition_ ปกติ (ไม่ fabricate
+  // ประวัติ — transition ที่ auto-fire นี้มีอยู่แล้วจริงใน WorkflowTransitions เดิม แค่เรียกให้ทันที)
+  if (autoAdvanceTransition && effectiveStation.station_key !== station.station_key) {
+    appendRowByHeader_(historySheet, SHEET_HEADERS[SHEET.STATUS_HISTORY], {
+      history_id: Utilities.getUuid(),
+      work_id: workId,
+      tracking_no: trackingNo,
+      action: 'transition',
+      from_station: station.station_key,
+      to_station: effectiveStation.station_key,
+      from_org: station.org,
+      to_org: resolveResponsibleOrg_(effectiveStation, { org_from: values.org_from }),
+      action_by: user.user_email,
+      action_by_org: user.organization,
+      action_date: nowTs,
+      note: autoAdvanceTransition.button_label,
+      revision_reasons: '',
+      revision_due_date: '',
+      attachment_url: '',
+      created_at: nowTs,
+      book_no: '',
+    });
+  }
 
   return {
     ok: true,

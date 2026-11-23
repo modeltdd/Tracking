@@ -26,6 +26,33 @@ var SHEET = {
   CHAIR_MASTER: 'ChairMaster',
   SECRETARY_MASTER: 'SecretaryMaster',
   COMMITTEE_SECRETARY_MAP: 'CommitteeSecretaryMap',
+  // 2026-11-16 (Group C — ขยายผู้รับผิดชอบเป็น 4 บทบาท) — "กรรมการ" (สมาชิกหลายคนต่อคณะ) ไม่เคยมี master
+  // table จริงมาก่อน (buildCommitteeGroups_ parse ชื่อได้แต่ไม่เคยเขียนลงชีตที่ไหนเลย) ต่างจากเลขา/ผู้ช่วยเลขา
+  // ที่มี SecretaryMaster+CommitteeSecretaryMap รองรับหลายคนต่อคณะอยู่แล้ว (แค่ยังไม่มี UI อ่านฝั่งผู้ช่วย)
+  // ข้อมูลต้นฉบับ (CommitteeImport) มีแค่ชื่อกรรมการ ไม่มีตำแหน่ง/หน่วยงานแยกเหมือนเลขา จึงไม่มีคีย์ที่น่าเชื่อถือ
+  // พอจะ dedupe คนข้ามคณะ (ชื่อซ้ำกันได้) — ออกแบบเป็นตาราง map เดียว (ไม่แยก Master+Map เหมือนเลขา) เก็บชื่อ
+  // ตรงในแถว ต่อ 1 คณะได้หลายแถว/หลายคน
+  COMMITTEE_MEMBER_MAP: 'CommitteeMemberMap',
+  // 2026-11-17 — นำเข้าจาก committee_relational.xlsx (ตารางสัมพันธ์ PK/FK เต็มรูปแบบ จากชีต "กรรมการ" เท่านั้น
+  // ตามที่ผู้ใช้กำหนด — แทนที่ ChairMaster/SecretaryMaster/CommitteeMemberMap/CommitteeSecretaryMap ทั้งหมด)
+  // เก็บทุกรายการแต่งตั้งแบบเต็ม ไม่ตัดทอน (1 แถว = 1 รายการแต่งตั้งจริงตาม committee_members ต้นฉบับ) — ชีตเดิม
+  // 4 ชีตยังคงถูกเขียนต่อ (เพื่อไม่กระทบ buildCommitteeLookupForRegisterForm_/resolveCommitteeForRegistration_
+  // เดิมที่พึ่ง ChairMaster 1 แถว/คณะ) แต่ CommitteeRoster คือ source of truth เต็มสำหรับแสดงผลจริง
+  COMMITTEE_ROSTER: 'CommitteeRoster',
+  // 2026-11-17 (รอบ 2 — Admin CRUD เต็มรูปแบบ) — แทนที่ ChairMaster/SecretaryMaster/CommitteeMemberMap/
+  // CommitteeSecretaryMap/CommitteeRoster ทั้งหมดด้วย 3 ตารางสัมพันธ์จริง ตามที่ผู้ใช้กำหนด (ห้าม field
+  // กรรมการ1/กรรมการ2.../ผู้ช่วยเลขานุการ1/2... เพิ่มคนได้ไม่จำกัดในอนาคต) ชีตเดิมทั้ง 5 ไม่ลบ หยุดเขียนเฉยๆ
+  // CommitteeMember = master บุคลากรรวมทุกบทบาท (dedupe จริง คนเดียวอยู่หลายคณะได้ไม่ซ้ำแถว)
+  COMMITTEE_MEMBER: 'CommitteeMember',
+  // CommitteeSet = "ชุดคณะกรรมการ" เป็น entity ของตัวเอง (position+specialty+team) แทน committee_code ที่เป็น
+  // text คำนวณสดเดิม — 1 ตำแหน่ง+ด้าน/สาขา มีได้หลายชุด (สเปคข้อ 1)
+  COMMITTEE_SET: 'CommitteeSet',
+  // CommitteeAssignment = join set×member×role_code เดียว แทนที่ ChairMaster/CommitteeMemberMap/
+  // CommitteeSecretaryMap ทั้ง 3 (role_code เป็น business key ปิด 4 ค่า ไม่ใช่ข้อความไทย ตามสเปคข้อ 4)
+  COMMITTEE_ASSIGNMENT: 'CommitteeAssignment',
+  // WorkCommitteeSnapshot = รายชื่อคณะกรรมการ ณ วันที่บันทึกผลงาน (สเปคข้อ 20/21) — งานเก่ายังแสดงรายชื่อเดิมได้
+  // แม้ Admin เปลี่ยนชุดภายหลัง เขียนครั้งเดียวตอน registerNewWork_ เท่านั้น ไม่แก้ย้อนหลัง
+  WORK_COMMITTEE_SNAPSHOT: 'WorkCommitteeSnapshot',
   // 2026-10-06 — Login สำหรับเจ้าของผลงาน (ดู OwnerAuth.gs)
   OWNER_SESSIONS: 'OwnerSessions',
   OWNER_LOGIN_LOG: 'OwnerLoginLog',
@@ -57,6 +84,11 @@ SHEET_HEADERS[SHEET.WORKS] = [
   // นักวิชาการสาธารณสุข — ดู resolveCommitteeForRegistration_ ใน CommitteeMigration.gs) ว่างได้ถ้าตำแหน่งนั้นยัง
   // ไม่มีคณะกรรมการในระบบ (ChairMaster ยังไม่ครอบคลุม)
   'committee_code',
+  // เพิ่ม 2026-11-18 — committee_code เดิมคำนวณจาก ChairMaster (เลิกเขียนแล้ว) ตอนนี้เชื่อมกับ CommitteeSet จริง
+  // (ดู resolveCommitteeForRegistration_/buildCommitteeLookupForRegisterForm_ ใหม่ใน CommitteeMigration.gs,
+  // CommitteeSetAdmin.gs) committee_code ยังคงคำนวณ/บันทึกต่อไปเหมือนเดิม (ไม่ลบ) แค่เพิ่ม FK จริงคู่กัน — ต้องรัน
+  // migrateAddWorksColumns_() (Setup.gs, ฟังก์ชันเดิม idempotent) อีกครั้งเพื่อเพิ่มคอลัมน์นี้ในชีต Works จริง
+  'committee_set_id',
   // เพิ่ม 2026-10-06 (Login สำหรับเจ้าของผลงาน) — รหัสผ่าน (hash, ไม่เก็บ plaintext) ที่ Admin ตั้ง/รีเซ็ตให้เป็น
   // รายกรณีผ่านหน้ารายละเอียดผลงาน ว่างได้เสมอ: ถ้าว่าง verifyOwnerLoginCode_ (OwnerAuth.gs) จะ fallback ไป
   // เทียบกับ tracking_no ของงานนั้นตรงๆ แทน (ผู้ใช้ยืนยันแล้ว — ไม่มี field รหัสลับจริงเดิม จึงใช้ tracking_no
@@ -80,6 +112,11 @@ SHEET_HEADERS[SHEET.STATUS_HISTORY] = [
   'history_id', 'work_id', 'tracking_no', 'action', 'from_station', 'to_station', 'from_org', 'to_org',
   'action_by', 'action_by_org', 'action_date', 'note', 'revision_reasons', 'revision_due_date',
   'attachment_url', 'created_at',
+  // 2026-11-19 — เพิ่ม book_no (requirement "มาตรฐานตารางขั้นตอน" ข้อ Data Model: ทุกขั้นตอนที่มีเลขหนังสือ
+  // เก็บที่นี่ ไม่สร้างคอลัมน์ใหม่กระจายใน Works) แถวเก่าก่อน migration อ่านได้ค่าว่างปกติ (readSheetAsObjects_
+  // เดิม fallback key ที่ไม่มีในชีตเป็น '' อยู่แล้ว) — รัน migrateAddStatusHistoryBookNoColumn() ครั้งเดียวเพิ่ม
+  // คอลัมน์ในชีตจริง (Setup.gs)
+  'book_no',
 ];
 SHEET_HEADERS[SHEET.WORK_STATIONS] = [
   'station_key', 'station_order', 'station_name', 'org', 'standard_days', 'next_station_key',
@@ -115,8 +152,47 @@ SHEET_HEADERS[SHEET.CHAIR_MASTER] = [
   'organization', 'province', 'active', 'start_date', 'end_date', 'note',
 ];
 SHEET_HEADERS[SHEET.SECRETARY_MASTER] = ['secretary_id', 'name', 'position', 'organization', 'province', 'email', 'phone', 'active', 'note'];
+SHEET_HEADERS[SHEET.COMMITTEE_MEMBER_MAP] = [
+  'map_id', 'committee_code', 'profession', 'field', 'specialty', 'team_no', 'member_name', 'sequence', 'active', 'note',
+];
 SHEET_HEADERS[SHEET.COMMITTEE_SECRETARY_MAP] = [
   'map_id', 'committee_code', 'profession', 'field', 'specialty', 'team_no', 'secretary_id', 'role', 'sequence', 'active', 'note',
+];
+// 2026-11-17 — ดูหมายเหตุที่ SHEET.COMMITTEE_ROSTER ด้านบน (committee_relational.xlsx) — role ตรงตาม roles.role_name
+// จริงในไฟล์ (ประธานกรรมการ/กรรมการ/เลขานุการ/ผู้ช่วยเลขานุการ/ไม่ระบุ), entity_type ตรงตาม people.entity_type จริง
+// (person/office — office ไม่มีชื่อบุคคล แสดงข้อความตำแหน่งแทนตามไฟล์ ห้ามสร้างชื่อ), sequence = source_row_id จริง
+// (ลำดับแถวต้นฉบับ ใช้เรียงภายในบทบาทเดียวกันตามที่ผู้ใช้กำหนด)
+SHEET_HEADERS[SHEET.COMMITTEE_ROSTER] = [
+  'roster_id', 'committee_code', 'profession', 'field', 'specialty', 'team_no', 'role', 'person_name', 'entity_type',
+  'organization', 'job_title', 'sequence', 'active', 'note',
+];
+
+// 2026-11-17 (รอบ 2) — ดูหมายเหตุที่ SHEET.COMMITTEE_MEMBER ด้านบน แทนที่ ChairMaster/SecretaryMaster/
+// CommitteeMemberMap/CommitteeSecretaryMap/CommitteeRoster ทั้งหมด (ยังไม่ลบของเดิม) role_code/validation/UI
+// ดู CommitteeSetAdmin.gs — entity_type เก็บต่อจาก CommitteeRoster เดิม (person/office) prefix/first_name/
+// last_name แยกตามสเปคข้อ 2 (ของเดิมเก็บ display_name รวมมาก่อน แยกไม่ได้เสมอ 100% กรณี entity_type=office
+// จะไม่มี prefix/first/last จริง เก็บ full text ไว้ที่ last_name อย่างเดียว ตามสเปคข้อ 6 ห้ามสร้างชื่อบุคคลแทน)
+SHEET_HEADERS[SHEET.COMMITTEE_MEMBER] = [
+  'member_id', 'prefix', 'first_name', 'last_name', 'job_title', 'organization', 'province', 'phone',
+  'entity_type', 'active', 'created_at', 'updated_at',
+];
+// position_id/specialty_id = FK ไปตาราง MasterPositions.position_code/MasterSpecialties.specialty_code เดิม
+// (reuse ตรงๆ ตามรายงานข้อ 2 — ไม่สร้างตารางตำแหน่ง/สาขาใหม่) specialty_id ว่างได้ (ตำแหน่งที่ไม่มีสาขาแยก)
+SHEET_HEADERS[SHEET.COMMITTEE_SET] = [
+  'committee_set_id', 'position_id', 'specialty_id', 'team_code', 'team_name', 'active',
+  'created_at', 'created_by', 'updated_at', 'updated_by',
+];
+// role_code ปิด 4 ค่า (ROLE_CODES_ ใน CommitteeSetAdmin.gs) ไม่ใช่ข้อความไทย ตามสเปคข้อ 4 — sort_order เรียง
+// ภายในบทบาทเดียวกัน (แทน sequence เดิม)
+SHEET_HEADERS[SHEET.COMMITTEE_ASSIGNMENT] = [
+  'assignment_id', 'committee_set_id', 'member_id', 'role_code', 'sort_order', 'active',
+  'created_at', 'created_by', 'updated_at', 'updated_by',
+];
+// เขียนครั้งเดียวตอน registerNewWork_ (สเปคข้อ 20/21) — เก็บชื่อ/ตำแหน่งงาน/หน่วยงาน ณ ขณะนั้นเป็น text ล้วน
+// (ไม่ join สดอีกต่อไปหลังบันทึก) ให้งานเก่าแสดงรายชื่อเดิมได้แม้ Admin เปลี่ยนชุดภายหลัง
+SHEET_HEADERS[SHEET.WORK_COMMITTEE_SNAPSHOT] = [
+  'snapshot_id', 'work_id', 'committee_set_id', 'assignment_id', 'role_code',
+  'member_name_snapshot', 'position_snapshot', 'organization_snapshot', 'sort_order', 'created_at',
 ];
 
 // Login สำหรับเจ้าของผลงาน 2026-10-06 (ดู OwnerAuth.gs) — session เก็บเป็นชีต (ไม่ใช่ CacheService) เพราะต้อง
@@ -235,8 +311,10 @@ var OWNER_STATE_LABELS_ = {
   s6: 'อยู่ระหว่างการพิจารณาของคณะกรรมการ',
   s7: 'ผลการพิจารณาถูกส่งมายังสำนักงานเขตแล้ว',
   s7_1: 'ผ่านการประเมินจากคณะกรรมการ',
-  s7_2: 'ให้ปรับปรุงแก้ไขภายใน 2 เดือน',
-  s7_3: 'ให้ปรับปรุงแก้ไขภายใน 6 เดือน',
+  // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 7/8 — เปลี่ยน wording เท่านั้น (station_key s7_2/s7_3 เดิมไม่
+  // เปลี่ยน ไม่กระทบ business logic — ยืนยันแล้วว่าไม่มีจุดไหนใน code จับคู่ business logic จากข้อความนี้)
+  s7_2: 'แก้ไขในส่วนที่ไม่เป็นสาระสำคัญ',
+  s7_3: 'แก้ไขในส่วนที่เป็นสาระสำคัญ',
   s7_4: 'ไม่ผ่านการประเมิน',
   // 2026-10-08 รอบ 9 — เพิ่ม key เปล่า "s8"/"s9" (ขั้นหลัก ไม่มี station จริงชื่อนี้ตรงๆ มีแต่ s8_1..s8_6/
   // s9_1..s9_4) ให้ ownerMainStepLabelFor_ เช็คเจอตรงๆ ทันที ไม่ต้อง fallback ไปใช้ชื่อลูกตัวแรก (ซึ่งมีคำว่า
@@ -264,6 +342,36 @@ var OWNER_STATE_LABELS_ = {
 // (performStateTransition_, Actions.gs), เงื่อนไขแสดงช่องกรอกวันที่ (Views.gs) และเงื่อนไขแสดงผล Owner View
 // (PublicTrack.gs/OwnerAuth.gs) — รวมจุดเดียวกันความหมายเดียว กัน typo รหัส state กระจายหลายไฟล์
 var REVISION_DUE_DATE_STATE_KEYS_ = { s7_2: true, s7_3: true };
+
+/**
+ * 2026-11-19 — requirement "มาตรฐานตารางขั้นตอน (Staff/Success/Registry Detail ใช้ renderer เดียวกัน)"
+ * PART C: config กลางต่อ "ขั้นตอนหลัก" (เลข n ตรงกับ model.mainStepNumbers จริงจาก WorkflowStates — ไม่ใช่
+ * ตัวเลขแยกใหม่) บอกแค่ "ชนิด field ที่ควรแสดงในคอลัมน์ วันที่ดำเนินการ/เลขหนังสือ" ของขั้นตอนหลักนั้นเท่านั้น —
+ * ไม่ใช้กำหนดว่าขั้นตอนไหนแตกสาย/ผลที่ resolve แล้วคืออะไร (ส่วนนั้นยังคง dynamic จาก WorkflowTransitions จริง
+ * ทั้งหมดเหมือนเดิมทุกจุด ตามที่ตรวจสอบโค้ดจริงแล้วว่าถูกต้องกว่าการ hardcode เลข step ของจุดแตกสาย — ดูคอมเมนต์
+ * เต็มที่ renderStaffWorkflowRowsTable_, Views.gs เรื่อง "จุดแตกสายจริงอยู่ที่ step 3 (hub s3) ไม่ใช่ step 2")
+ *
+ * mode:
+ *   'readonly_register' — step 1 เท่านั้น: อ่านจาก Works.admin_received_date/forwarding_book_no ตรงๆ
+ *                          (ข้อมูลจากหน้า Register) ไม่มี input ให้แก้ในตารางนี้เลย (ข้อ "ห้ามกรอกซ้ำ")
+ *   'date'               — มีแค่วันที่ดำเนินการ ไม่มีเลขหนังสือ (step 2 — ตรวจสอบเอกสาร, ทางออกเดียวจริง)
+ *   'date_bookno'        — วันที่ดำเนินการ + เลขหนังสือ (step 3/8/9/10)
+ *   'checkbox'           — ไม่มีวันที่/เลขหนังสือในตาราง มีแค่ "ดำเนินการแล้ว" (step 4-6)
+ *   'date_bookno_duedate'— step 7 เท่านั้น: ผลการพิจารณา + วันที่รับหนังสือ + เลขหนังสือ + วันครบกำหนดแก้ไข
+ *                          (เฉพาะผล 7.2/7.3 — ใช้ REVISION_DUE_DATE_STATE_KEYS_ เดิมตัดสิน ไม่ซ้ำ logic)
+ */
+var STEP_FIELD_CONFIG_ = {
+  1: { mode: 'readonly_register' },
+  2: { mode: 'date' },
+  3: { mode: 'date_bookno' },
+  4: { mode: 'checkbox' },
+  5: { mode: 'checkbox' },
+  6: { mode: 'checkbox' },
+  7: { mode: 'date_bookno_duedate' },
+  8: { mode: 'date_bookno' },
+  9: { mode: 'date_bookno' },
+  10: { mode: 'date_bookno' },
+};
 
 // เส้นทาง (transition) ระหว่าง state — 1 state ไปได้หลายทางถ้ามีมากกว่า 1 แถวที่ from ตรงกัน (จุดตัดสินใจ)
 // result_value: ถ้าไม่ว่าง จะเขียนลง Works.evaluation_result ตอนกดปุ่มนี้ (ใช้เป็นตัวกรอง "ผลการพิจารณา")

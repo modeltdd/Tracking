@@ -121,11 +121,16 @@ function routeStaffPage_(e, user) {
       // ชีตใดๆ ที่นี่ — Refresh หน้านี้กี่ครั้งก็ไม่สร้างงานซ้ำ หา record ไม่ได้/ไม่มีสิทธิ์ (เช่น ลิงก์เก่า/ผิด) ให้
       // กลับหน้า Registry อย่างปลอดภัยตามที่ระบุ (ไม่ใช่หน้า error)
       var regSuccessWork = findWorkById_(ss, params.id);
-      if (!regSuccessWork || !canViewWorkDetail_(regSuccessWork, user, getHistoryForWork_(ss, params.id))) {
+      var regSuccessHistory = getHistoryForWork_(ss, params.id);
+      if (!regSuccessWork || !canViewWorkDetail_(regSuccessWork, user, regSuccessHistory)) {
         return renderRegistryRoute_(ss, user, params, baseUrl, '');
       }
+      // 2026-11-18 รอบ 2 — Success Page ใหม่ฝัง "รายละเอียดขั้นตอนและการดำเนินการ" เดิมเข้ามาในหน้าเดียวกัน (reuse
+      // renderStaffWorkflowRowsTable_ ตรงๆ) จึงต้องโหลด history/stationsMap เหมือน case 'detail' ด้วย
+      var regSuccessStationsMap = getStationsMap_(ss);
       return renderStaffPage_('บันทึกข้อมูลเรียบร้อยแล้ว',
-        renderRegisterSuccessBody_(regSuccessWork, baseUrl, params.dw === '1'), user, 'register', baseUrl);
+        renderRegisterSuccessBody_(ss, regSuccessWork, regSuccessHistory, regSuccessStationsMap, baseUrl, user, params.dw === '1'),
+        user, 'register', baseUrl, true);
     case 'dashboard':
     default:
       if (user.role === 'ผู้รับผิดชอบ') {
@@ -162,6 +167,23 @@ function renderStaffDetailAfterAction_(ss, user, baseUrl, workId, stepErrors, st
   var stationsMap = getStationsMap_(ss);
   return renderStaffPage_('รายละเอียดผลงาน',
     renderWorkDetailBody_(ss, work, history, stationsMap, baseUrl, user, [], [], stepErrors, stepPrevValues, successMessage), user, 'search', baseUrl);
+}
+
+/**
+ * 2026-11-18 รอบ 2 — คู่กับ renderStaffDetailAfterAction_ ด้านบนเป๊ะ (pattern เดียวกันทุกประการ) ต่างกันแค่ render
+ * renderRegisterSuccessBody_ กลับไป (Success Page) แทน renderWorkDetailBody_ — ใช้เมื่อ action (state_transition/
+ * save_all_step_dates) มาจากหน้า Success Page เอง (return_to=register_success ในฟอร์ม, ดู renderStaffWorkflowRowsTable_)
+ * ให้ action ปัจจุบันดำเนินการต่อในหน้า Success ได้โดยไม่กระเด้งไปหน้า "รายละเอียดผลงาน" (สเปคข้อ 29)
+ */
+function renderRegisterSuccessAfterAction_(ss, user, baseUrl, workId, stepErrors, stepPrevValues, successMessage) {
+  var work = findWorkById_(ss, workId);
+  if (!work) {
+    return renderStaffPage_('ไม่พบรายการ', renderStubBody_('ไม่พบงานที่ระบุ (work_id: ' + workId + ')', baseUrl), user, 'search', baseUrl);
+  }
+  var history = getHistoryForWork_(ss, workId);
+  var stationsMap = getStationsMap_(ss);
+  return renderStaffPage_('บันทึกข้อมูลเรียบร้อยแล้ว',
+    renderRegisterSuccessBody_(ss, work, history, stationsMap, baseUrl, user, false, stepErrors, stepPrevValues, successMessage), user, 'register', baseUrl, true);
 }
 
 function doPost(e) {
@@ -208,7 +230,7 @@ function doPost(e) {
     // response ของ POST นี้แล้ว (ดูคอมเมนต์เต็มที่ renderRegisterSaveBounceBody_, Views.gs) ส่งต่อไปหน้า GET
     // ?page=register_success แทน ซึ่งโหลด record สดจาก work_id เสมอ ไม่เขียนชีตซ้ำไม่ว่า Refresh กี่ครั้ง
     return renderStaffPage_('บันทึกข้อมูลเรียบร้อยแล้ว',
-      renderRegisterSaveBounceBody_(baseUrl, result.work_id, result.dateOrderWarning), user, 'register', baseUrl);
+      renderRegisterSaveBounceBody_(baseUrl, result.work_id, result.dateOrderWarning), user, 'register', baseUrl, true);
   }
 
   if (formAction === 'work_action') {
@@ -235,14 +257,17 @@ function doPost(e) {
     // ส่งฟอร์มมาพร้อม return_to=detail เสมอ (ต่างจากหน้าสแกน QR เดิมที่ไม่ส่งฟิลด์นี้มา) ต้อง render หน้า
     // รายละเอียดเดิมกลับไปตรงๆ ทั้ง 2 กรณี (สำเร็จ/ไม่สำเร็จ) ไม่กระเด้งไปหน้า "สแกน QR"/"บันทึกสำเร็จ" แบบเดิม
     // (ข้อ 6/10 ของ requirement — ห้ามต้องเข้า-ออกหลายหน้า) ไม่กระทบ flow เดิมของหน้าสแกน QR เลย (branch แยก)
-    if (e.parameter.return_to === 'detail') {
+    if (e.parameter.return_to === 'detail' || e.parameter.return_to === 'register_success') {
       var transPrev = transResult.ok ? {} : Object.assign({}, e.parameter, { wtbl_action: 'state_transition' });
       // 2026-11-09 — บั๊กจริงที่พบจาก smoke test: เลือกผลการพิจารณา (เช่น step 7 แตกสาย) แล้วบันทึกสำเร็จจริง
       // (ยืนยันจาก Works.current_station_key เปลี่ยนจริง) แต่ข้อความ "อัปเดตข้อมูลเรียบร้อย" เดิมไม่บอกว่าบันทึก
       // ผลอะไร ทำให้ผู้ใช้เข้าใจว่าไม่มีอะไรเกิดขึ้น — ใช้ transition.button_label จริง (resultLabel จาก
       // performStateTransition_, Actions.gs) ไม่ hardcode ข้อความผล
       var transSuccessMsg = transResult.ok ? ('บันทึกผลเรียบร้อย' + (transResult.resultLabel ? ': ' + transResult.resultLabel : '')) : '';
-      return renderStaffDetailAfterAction_(ss, user, baseUrl, e.parameter.work_id, transResult.ok ? [] : (transResult.errors || []), transPrev,
+      // 2026-11-18 รอบ 2 — return_to='register_success' (ฟอร์มจากหน้า Success Page ใหม่ ดู renderStaffWorkflowRowsTable_)
+      // กลับไปหน้า Success เดิม ไม่ใช่หน้ารายละเอียด (สเปคข้อ 29 "ให้ current step ดำเนินการต่อในหน้า Success นี้ได้")
+      var transAfterActionFn = e.parameter.return_to === 'register_success' ? renderRegisterSuccessAfterAction_ : renderStaffDetailAfterAction_;
+      return transAfterActionFn(ss, user, baseUrl, e.parameter.work_id, transResult.ok ? [] : (transResult.errors || []), transPrev,
         transSuccessMsg);
     }
     if (!transResult.ok) {
@@ -286,7 +311,10 @@ function doPost(e) {
     // อยู่หน้ารายละเอียดเดิมเสมอ errors (ถ้ามี) ระบุเป็นรายแถวที่ล้มเหลว แถวที่สำเร็จแล้วถูกบันทึกจริงไม่ rollback
     var saveAllResult = performSaveAllStepDates_(ss, user, e);
     var saveAllPrev = saveAllResult.ok ? {} : { wtbl_action: 'save_all_step_dates' };
-    return renderStaffDetailAfterAction_(ss, user, baseUrl, e.parameter.work_id, saveAllResult.ok ? [] : (saveAllResult.errors || []), saveAllPrev,
+    // 2026-11-18 รอบ 2 — เหมือน state_transition ด้านบน: ฟอร์มนี้ถูกเรียกจากหน้า Success Page ได้แล้วด้วย (ส่ง
+    // return_to='register_success' มาเมื่ออยู่หน้านั้น ดู renderStaffWorkflowRowsTable_/renderRegisterSuccessBody_)
+    var saveAllAfterActionFn = e.parameter.return_to === 'register_success' ? renderRegisterSuccessAfterAction_ : renderStaffDetailAfterAction_;
+    return saveAllAfterActionFn(ss, user, baseUrl, e.parameter.work_id, saveAllResult.ok ? [] : (saveAllResult.errors || []), saveAllPrev,
       (saveAllResult.ok && saveAllResult.updatedCount > 0) ? 'อัปเดตข้อมูลเรียบร้อย' : '');
   }
 
@@ -336,6 +364,34 @@ function doPost(e) {
     var refreshedDueStationsMap = getStationsMap_(ss);
     return renderStaffPage_('รายละเอียดผลงาน',
       renderWorkDetailBody_(ss, refreshedDueWork, refreshedDueHistory, refreshedDueStationsMap, baseUrl, user, [], dueResult.errors), user, 'search', baseUrl);
+  }
+
+  // 2026-11-17 (รอบ 2) — Admin CRUD คณะกรรมการเต็มรูปแบบ (ดู CommitteeSetAdmin.gs)
+  if (formAction === 'committee_member_save' || formAction === 'committee_set_save') {
+    if (user.role !== 'Admin') {
+      return renderStaffPage_('ไม่มีสิทธิ์', renderStubBody_('เฉพาะผู้ดูแลระบบ (Admin) เท่านั้น', baseUrl), user, 'admin', baseUrl);
+    }
+    if (formAction === 'committee_member_save') {
+      var cmResult = performCommitteeMemberSave_(ss, user, e);
+      if (!cmResult.ok) {
+        var editCm = cmResult.isNew ? null : findCommitteeMemberById_(ss, cmResult.member_id);
+        return renderStaffPage_('บุคลากรคณะกรรมการ',
+          renderCommitteeMemberFormBody_(editCm, baseUrl, cmResult.errors, cmResult.values), user, 'admin', baseUrl);
+      }
+      var cmSheetAfter = ss.getSheetByName(SHEET.COMMITTEE_MEMBER);
+      var cmRowsAfter = readSheetAsObjects_(cmSheetAfter).sort(function (a, b) { return committeeMemberFullName_(a).localeCompare(committeeMemberFullName_(b), 'th'); });
+      return renderStaffPage_('บุคลากรคณะกรรมการ', renderCommitteeMemberListBody_(cmRowsAfter, baseUrl), user, 'admin', baseUrl);
+    }
+    var csResult = performCommitteeSetSave_(ss, user, e);
+    if (!csResult.ok) {
+      var editCs = csResult.isNew ? null : findCommitteeSetById_(ss, csResult.committee_set_id);
+      var editCsAssigned = csResult.isNew ? {} : findAssignmentsBySetGroupedByRole_(ss, csResult.committee_set_id);
+      var csPrevValues = Object.assign({}, csResult.values);
+      ROLE_CODES_.forEach(function (role) { csPrevValues['member_ids_' + role] = csResult.assignedByRole[role]; });
+      return renderStaffPage_('จัดชุดคณะกรรมการ',
+        renderCommitteeSetFormBody_(ss, editCs, editCsAssigned, baseUrl, csResult.errors, csPrevValues), user, 'admin', baseUrl);
+    }
+    return renderStaffPage_('จัดชุดคณะกรรมการ', renderCommitteeSetListBody_(ss, listCommitteeSetsSorted_(ss), baseUrl), user, 'admin', baseUrl);
   }
 
   if (formAction === 'admin_station_save' || formAction === 'admin_user_save' || formAction === 'admin_master_save') {

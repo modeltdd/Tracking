@@ -104,6 +104,16 @@ function performStateTransition_(ss, user, e) {
     if (isNaN(revisionDueDateObj.getTime())) return { ok: false, errors: ['กรุณาระบุวันครบกำหนดแก้ไข'], work: work };
   }
 
+  // 2026-11-19 — requirement PART B7/PART O "ห้ามปล่อย stale revision_due_date ค้างใน backend" — บั๊กจริงที่พบ:
+  // เดิมเขียน Works.revision_due_date เฉพาะตอน transition ไป s7_2/s7_3 เท่านั้น (revisionDueDateObj ไม่ null
+  // ด้านบน) แต่ไม่เคย "ล้าง" ค่าเดิมเลยถ้า transition รอบถัดไปไปเข้า s7_1 (ผ่าน)/s7_4 (ไม่ผ่าน) แทน (เคสนี้เกิด
+  // จริงได้ตอน Admin ใช้ action 'reassigned' ย้อน current_station_key กลับไป "s7" เปล่าแล้วเลือกผลใหม่) แก้โดย
+  // เคลียร์ revision_due_date ทุกครั้งที่ transition ปลายทางเป็น s7_1/s7_4 ตรงๆ (ไม่กระทบ transition อื่นเลย —
+  // เงื่อนไขนี้ true เฉพาะ 2 transition นี้เท่านั้นในทั้งระบบ)
+  var clearRevisionDueDate = transition.to_state === 's7_1' || transition.to_state === 's7_4';
+
+  var rawBookNo = String(p.book_no || '').trim();
+
   var newState = stationsMap[transition.to_state];
   if (!newState) return { ok: false, errors: ['ไม่พบ state ปลายทาง (' + transition.to_state + ')'], work: work };
 
@@ -118,6 +128,7 @@ function performStateTransition_(ss, user, e) {
   // 2026-10-21 — เขียนวันครบกำหนดแก้ไขที่เจ้าหน้าที่เลือกเองลง Works (เฉพาะ transition s7_2/s7_3 เท่านั้น ตัวแปร
   // เป็น null สำหรับ transition อื่นทั้งหมด จึงไม่กระทบ/เขียนทับค่าเดิมของ transition อื่นเลย)
   if (revisionDueDateObj) updates.revision_due_date = revisionDueDateObj;
+  else if (clearRevisionDueDate) updates.revision_due_date = '';
   updateWorkRow_(ss, work.work_id, updates);
 
   appendRowByHeader_(ss.getSheetByName(SHEET.STATUS_HISTORY), SHEET_HEADERS[SHEET.STATUS_HISTORY], {
@@ -130,6 +141,7 @@ function performStateTransition_(ss, user, e) {
     // จริงเป็น audit trail ของการตั้งวันครบกำหนดแก้ไขแต่ละครั้ง (ข้อ 9 — ผู้แก้ไข/วันเวลา มีอยู่แล้วใน action_by/
     // action_date คอลัมน์เดิมของแถวนี้)
     revision_reasons: '', revision_due_date: revisionDueDateObj || '', attachment_url: '', created_at: nowTs,
+    book_no: rawBookNo,
   });
 
   return { ok: true, work_id: work.work_id, to_station: newState.station_key, action: 'transition', resultLabel: transition.button_label };
@@ -282,16 +294,38 @@ function performEditStepDate_(ss, user, e) {
     return { ok: false, errors: ['ไม่มีสิทธิ์แก้ไขวันที่ของขั้นตอนนี้'] };
   }
 
+  // 2026-11-19 — requirement "มาตรฐานตารางขั้นตอน" ข้อ Audit: รองรับแก้ "เลขหนังสือ" ย้อนหลังด้วยนอกจากวันที่
+  // (book_no คอลัมน์ใหม่, Constants.gs) — ส่ง action_date มาว่างได้ถ้าแก้แค่เลขหนังสือ (ไม่บังคับกรอกวันที่ซ้ำ
+  // ถ้าของเดิมถูกอยู่แล้ว) อย่างน้อยต้องมีการแก้ 1 ใน 2 ฟิลด์จริง ไม่งั้นถือเป็น error เดิม (กันเรียกเปล่าๆ)
+  var hasBookNoParam = Object.prototype.hasOwnProperty.call(p, 'book_no');
   var rawNewDate = String(p.action_date || '').trim();
   var newDateObj = rawNewDate ? new Date(rawNewDate) : null;
-  if (!rawNewDate || isNaN(newDateObj.getTime())) {
+  if (!rawNewDate && !hasBookNoParam) {
+    return { ok: false, errors: ['กรุณาระบุวันที่ดำเนินการ'] };
+  }
+  if (rawNewDate && isNaN(newDateObj && newDateObj.getTime())) {
     return { ok: false, errors: ['กรุณาระบุวันที่ดำเนินการ'] };
   }
 
-  var oldDateText = formatDateDDMMYYYYBuddhist_(historyRow.action_date) || '(ยังไม่เคยกำหนด)';
-  updateSheetRowByKey_(historySheet, 'history_id', historyId, { action_date: newDateObj });
-  writeAuditLog_(user.user_email, 'step_date_edit', work.work_id,
-    'action_date (' + historyRow.to_station + ')', oldDateText, formatDateDDMMYYYYBuddhist_(newDateObj));
+  var updates = {};
+  if (rawNewDate) {
+    var oldDateText = formatDateDDMMYYYYBuddhist_(historyRow.action_date) || '(ยังไม่เคยกำหนด)';
+    if (formatDateYYYYMMDD_(historyRow.action_date) !== formatDateYYYYMMDD_(newDateObj)) {
+      updates.action_date = newDateObj;
+      writeAuditLog_(user.user_email, 'step_date_edit', work.work_id,
+        'action_date (' + historyRow.to_station + ')', oldDateText, formatDateDDMMYYYYBuddhist_(newDateObj));
+    }
+  }
+  if (hasBookNoParam) {
+    var rawNewBookNo = String(p.book_no || '').trim();
+    var oldBookNo = String(historyRow.book_no || '').trim();
+    if (rawNewBookNo !== oldBookNo) {
+      updates.book_no = rawNewBookNo;
+      writeAuditLog_(user.user_email, 'step_book_no_edit', work.work_id,
+        'book_no (' + historyRow.to_station + ')', oldBookNo || '(ยังไม่เคยกำหนด)', rawNewBookNo || '(ว่าง)');
+    }
+  }
+  if (Object.keys(updates).length) updateSheetRowByKey_(historySheet, 'history_id', historyId, updates);
 
   return { ok: true, work_id: work.work_id, errors: [] };
 }
@@ -336,19 +370,32 @@ function performSaveAllStepDates_(ss, user, e) {
     var historyRow = historyById[historyId];
     if (!historyRow) return; // ไม่ใช่ประวัติของงานนี้จริง — ข้ามเงียบๆ (field แปลกปลอม ไม่ใช่ error ของผู้ใช้)
     var rawDate = String(p[key] || '').trim();
-    if (!rawDate) return; // เว้นว่างไว้ = ไม่แก้แถวนี้ (รองรับแก้บางแถวได้ ไม่บังคับกรอกทุกช่อง)
-    if (rawDate === formatDateYYYYMMDD_(historyRow.action_date)) return; // ค่าไม่เปลี่ยน — ข้าม กันเขียน AuditLog เปล่า
+    // 2026-11-19 — เพิ่มรองรับ book_no_<history_id> คู่กัน (คอลัมน์ "เลขหนังสือ" ใหม่ของแถว "เสร็จแล้ว") แก้ได้
+    // อิสระจากวันที่ (แก้แค่อย่างใดอย่างหนึ่งก็ได้ — performEditStepDate_ เดิมรองรับแล้ว)
+    var bookNoKey = 'book_no_' + historyId;
+    var hasBookNoField = Object.prototype.hasOwnProperty.call(p, bookNoKey);
+    var rawBookNo = hasBookNoField ? String(p[bookNoKey] || '').trim() : null;
+    var dateChanged = rawDate && rawDate !== formatDateYYYYMMDD_(historyRow.action_date);
+    var bookNoChanged = hasBookNoField && rawBookNo !== String(historyRow.book_no || '').trim();
+    if (!dateChanged && !bookNoChanged) return; // ค่าไม่เปลี่ยนเลยทั้งคู่ — ข้าม กันเขียน AuditLog เปล่า
 
-    var singleResult = performEditStepDate_(ss, user, { parameter: { work_id: workId, history_id: historyId, action_date: rawDate } });
+    var editParam = { work_id: workId, history_id: historyId };
+    if (dateChanged) editParam.action_date = rawDate;
+    if (hasBookNoField) editParam.book_no = rawBookNo;
+    var singleResult = performEditStepDate_(ss, user, { parameter: editParam });
     if (singleResult.ok) updatedCount++;
     else errors = errors.concat(singleResult.errors.map(function (msg) { return (historyRow.to_station || historyId) + ': ' + msg; }));
   });
 
-  // ขั้นตอนปัจจุบัน (ทางเดียว ไม่แตกสาย) — กรอกวันที่ = เสร็จสิ้นขั้นนี้จริง เรียก performStateTransition_ เดิม
+  // ขั้นตอนปัจจุบัน (ทางเดียว ไม่แตกสาย, รวม Step 4-6 ที่ใช้ Checkbox ตั้งค่า transition_date เองฝั่ง client เป็น
+  // วันนี้ตอนติ๊ก — ดู STAFF_CHECKBOX_SCRIPT_, Views.gs ไม่ใช่ field คนละชนิดกัน ใช้กลไกเดิมทั้งหมด) กรอกวันที่ =
+  // เสร็จสิ้นขั้นนี้จริง เรียก performStateTransition_ เดิม — เพิ่มส่ง book_no ผ่านถ้ามี (step 3/7/8/9/10)
   var rawTransitionDate = String(p.transition_date || '').trim();
   var transitionId = String(p.transition_id || '').trim();
   if (rawTransitionDate && transitionId) {
-    var transResult = performStateTransition_(ss, user, { parameter: { work_id: workId, transition_id: transitionId, action_date: rawTransitionDate, note: '' } });
+    var transParam = { work_id: workId, transition_id: transitionId, action_date: rawTransitionDate, note: '' };
+    if (Object.prototype.hasOwnProperty.call(p, 'book_no')) transParam.book_no = String(p.book_no || '').trim();
+    var transResult = performStateTransition_(ss, user, { parameter: transParam });
     if (transResult.ok) updatedCount++;
     else errors = errors.concat(transResult.errors.map(function (msg) { return 'ขั้นตอนปัจจุบัน: ' + msg; }));
   }
