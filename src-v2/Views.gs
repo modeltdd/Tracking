@@ -2465,7 +2465,7 @@ function renderPubFixedTimeline_(fixedSteps) {
  * reuse class .owner-tl-skip เดิม (เคยใช้กับ renderOwnerFullDetailItem_ อยู่แล้ว ไม่สร้าง CSS ใหม่) + เพิ่ม 4 tone
  * ใหม่ (pass/revision2/revision3/fail) ให้ entry.outcome
  */
-function renderOwnerMilestoneItem_(entry) {
+function renderOwnerMilestoneItem_(entry, hideDueDate) {
   var icon = entry.state === 'current' ? '&#9679;' : (entry.state === 'done' ? '&#10003;' : '&#9675;');
   var stateClass = entry.skipped ? 'upcoming owner-tl-skip' : entry.state;
   var badges = '';
@@ -2482,7 +2482,7 @@ function renderOwnerMilestoneItem_(entry) {
       '<span class="owner-result-outcome-icon">' + iconByTone[entry.outcome.tone] + '</span> ' + escapeHtml_(entry.outcome.text) + '</div>';
     // 2026-10-21 ตามข้อแก้ไขผู้บริหาร — บรรทัด "ภายในวันที่ :: dd/mm/yyyy" ต่อท้าย (เฉพาะ s7_2/s7_3 ที่มีวัน
     // ครบกำหนดแก้ไขจริงเท่านั้น — buildOwnerRevisionTimeline_ เป็นผู้กำหนด entry.outcome.dueDateText)
-    if (entry.outcome.dueDateText) {
+    if (entry.outcome.dueDateText && !hideDueDate) {
       outcomeHtml += '<div class="owner-result-outcome-duedate">ภายในวันที่ :: ' + escapeHtml_(entry.outcome.dueDateText) + '</div>';
     }
   }

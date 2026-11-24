@@ -1006,7 +1006,11 @@ function renderOwnerTimelineSection_(milestones) {
     '</span><span class="owner-tl-toggle-arrow">&#9660;</span>' +
     '</summary>' +
     '<div class="owner-tl-wrap"><div class="pub-timeline">' +
-    milestones.map(renderOwnerMilestoneItem_).join('') + '</div></div>' +
+    // 2026-11-24 ตาม Requirement ล่าสุดข้อ 3 — Owner View (หน้านี้เท่านั้น) ไม่ต้องแสดงวันที่ใต้ "ขั้นตอนที่ 3" ใน
+    // Timeline (hideDueDate=true ที่ renderOwnerMilestoneItem_, Views.gs) หน้า Public Search
+    // (renderOwnerMilestoneTimelineSection_, Views.gs) ที่ reuse renderer ตัวเดียวกันไม่ส่ง flag นี้ จึงยังแสดงวันที่
+    // เหมือนเดิมทุกประการ ไม่กระทบ
+    milestones.map(function (entry) { return renderOwnerMilestoneItem_(entry, true); }).join('') + '</div></div>' +
     '</details>';
 }
 
@@ -1215,7 +1219,7 @@ function renderOwnerDashboardBody_(ss, work, baseUrl, sessionId) {
   // (class .owner-page-subtitle ใน CSS ยังอยู่ ไม่ลบ เผื่อย้อนใช้ภายหลัง — ไม่มีจุดอื่นอ้างอิง class นี้อีก)
   var headerHtml = '' +
     '<div class="owner-page-header">' +
-    '<div><div class="owner-page-title">ผลการติดตามสถานะ</div></div>' +
+    '<div><div class="owner-page-title">ผลการติดตามสถานะ อวช.</div></div>' +
     // 2026-10-12 รอบ 19 — onclick ล้าง localStorage ของ SPA flow (OWNER_LOGIN_SPA_SCRIPT_) ก่อน navigate ออก
     // กันเคส login ใหม่/คนอื่นมาเปิดเครื่องเดียวกันแล้วเจอ session ค้างใน localStorage (ปุ่มนี้ยัง navigate ไป
     // logoutUrl เดิมเหมือนเดิมทุกประการ — มี user gesture จริงจากการคลิก ไม่ใช่ auto-redirect ไม่ติด sandbox)
@@ -1288,10 +1292,12 @@ function renderOwnerDashboardBody_(ss, work, baseUrl, sessionId) {
       revisionDurationHtml +
       (data.revisionInfo.due_date ? '<p>กรุณาส่งฉบับแก้ไขกลับภายใน <b>' + escapeHtml_(data.revisionInfo.due_date) + '</b></p>' : '') +
       '</div>';
-  } else if (data.latestNote) {
-    noteHtml = '' +
-      '<div class="pub-note-box"><div class="pub-note-title">หมายเหตุจากผู้รับผิดชอบ</div><p>' + escapeHtml_(data.latestNote) + '</p></div>';
   }
+  // 2026-11-24 ตาม Requirement ล่าสุดข้อ 2 — ตัดกล่อง "หมายเหตุจากผู้รับผิดชอบ" (data.latestNote) ออกจากหน้า
+  // Owner View ทั้งหมด (ข้อความที่แสดงจริงคือ note ของ transition ล่าสุด เช่น "แจ้งผลหน่วยงานแล้ว" ซึ่งไม่ได้
+  // ช่วยเจ้าของผลงานตัดสินใจ/เข้าใจอะไรเพิ่ม) data.latestNote ยัง compute อยู่เหมือนเดิมใน buildPublicResultData_
+  // (PublicTrack.gs) ไม่ได้ลบ/แก้ data layer — แค่เลิก render ที่หน้านี้จุดเดียว (หน้า Public Search อื่นไม่ใช้ตัวแปร
+  // นี้เลยอยู่แล้ว ไม่กระทบ)
 
   // wrapper กว้างกว่า .pub-compact เดิม (1200-1400px ตาม mockup) — scope เฉพาะ class .owner-page-wrap นี้
   // เท่านั้น ไม่แก้ .pub-compact{max-width:860px} เดิมที่หน้า scan/public result อื่นยังใช้ร่วมกันอยู่
