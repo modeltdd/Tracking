@@ -1828,6 +1828,22 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         dateInputHtml = '<label class="swft-checkbox-label"><input type="checkbox" class="swft-step-checkbox" checked disabled> ดำเนินการแล้ว</label>';
         bookNoCellHtml = '—';
       } else {
+        // 2026-11-26 — requirement "แก้ BUG เลขหนังสือขั้นตอนที่ 3 ไม่บันทึก": root cause จริง — "วันที่/เลขหนังสือ
+        // ของแถว done" (ด้านบน) อ่านจาก StatusHistory แถวที่ "พา work เข้าสู่ station ในกลุ่มนี้" (arrival) เสมอ
+        // แต่กลุ่ม step 3 (s3/s3_1/s3_2/s3_3) ถูกเข้าสู่ครั้งแรกผ่านการตัดสินที่ step 2 (s2_s3_1/s2_s3_2 — ตั้งใจ
+        // ไม่มีช่องเลขหนังสือตาม STEP_FIELD_CONFIG_[2]) แถว arrival ของกลุ่มนี้จึงมี book_no ว่างเสมอ ส่วนเลขหนังสือ
+        // ที่เจ้าหน้าที่กรอกตอนยืนยัน step 3 (s3_1_s4) ถูกบันทึกจริงแล้ว แค่ถูกเขียนลงแถว "arrival เข้า s4" (กลุ่ม
+        // main step 4 คนละกลุ่ม) ไม่ใช่ข้อมูลหาย — ใช้ hubResolutionByFromStation (ตัวเดียวกับที่แก้ badge BUG-01)
+        // เป็น fallback เฉพาะตอน arrival-based bookNo ว่างจริงเท่านั้น (เช็คจาก from_station=rep.stationKey ตรงๆ
+        // ไม่ใช่ทั้งกลุ่ม — กันกระทบ step 8/9 ที่มีหลาย sub-state ภายในกลุ่มเดียวกันซึ่ง arrival ของตัวเองมี book_no
+        // อยู่แล้วปกติ ไม่เข้าเงื่อนไขนี้เลย)
+        if (usesBookNo && !rep.bookNo) {
+          var departureFromRep = model.hubResolutionByFromStation[rep.stationKey];
+          if (departureFromRep && departureFromRep.bookNo) {
+            rep = { enteredAt: departureFromRep.enteredAt, historyId: departureFromRep.historyId,
+              stationKey: rep.stationKey, createdAt: departureFromRep.createdAt, bookNo: departureFromRep.bookNo };
+          }
+        }
         var isoVal = formatDateYYYYMMDD_(rep.enteredAt);
         dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="action_date_' + escapeHtml_(rep.historyId) + '"' +
           ' value="' + escapeHtml_(isoVal) + '" data-original="' + escapeHtml_(isoVal) + '"' + (canEditThis ? '' : ' disabled') + '>';
@@ -1845,10 +1861,13 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           '<input type="hidden" form="swfg-form" name="transition_id" value="' + escapeHtml_(model.eligibleTransitions[0].transition_id) + '">';
         bookNoCellHtml = '—';
       } else {
-        dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="transition_date" value="" data-original="" placeholder="เลือกวันที่">' +
+        // 2026-11-26 — requirement "แก้ BUG เลขหนังสือ Step 3" ข้อ 6: เพิ่ม required ฝั่ง client (native HTML
+        // validation ผ่าน form="swfg-form" แม้ input อยู่นอก <form> จริง) คู่กับ validation ฝั่ง server ใหม่ใน
+        // performStateTransition_ (Actions.gs, currentRequiresBookNo) — กันเคสบันทึกไม่ครบแล้วเปลี่ยนสถานะไปแล้ว
+        dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="transition_date" value="" data-original="" placeholder="เลือกวันที่" required>' +
           '<input type="hidden" form="swfg-form" name="transition_id" value="' + escapeHtml_(model.eligibleTransitions[0].transition_id) + '">';
         bookNoCellHtml = usesBookNo
-          ? '<input type="text" class="input swfg-input" form="swfg-form" name="book_no" value="" data-original="" placeholder="เลขหนังสือ">'
+          ? '<input type="text" class="input swfg-input" form="swfg-form" name="book_no" value="" data-original="" placeholder="เลขหนังสือ" required>'
           : '—';
       }
     } else if (state === 'current' && model.eligibleTransitions.length > 1) {

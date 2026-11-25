@@ -114,6 +114,18 @@ function performStateTransition_(ss, user, e) {
 
   var rawBookNo = String(p.book_no || '').trim();
 
+  // 2026-11-26 — requirement "แก้ BUG เลขหนังสือ Step 3" ข้อ 6: "ห้ามเปลี่ยนสถานะ...หากยังบันทึกข้อมูลที่จำเป็น
+  // ไม่ครบ" ตรวจจาก stateDef (station ปัจจุบันก่อน transition, main step ของ "แถวที่กำลังกรอกอยู่" — ไม่ใช่
+  // target) ผ่าน STEP_FIELD_CONFIG_ เดียวกับที่ renderStaffWorkflowRowsTable_ (Views.gs) ใช้ตัดสินว่าจะโชว์ช่อง
+  // เลขหนังสือไหม (usesBookNo) จึงตรงกับ UI เป๊ะ: step 2 (mode='checkbox', target s3_1/s3_2 อยู่ group 3 ที่ใช้
+  // book_no ก็จริง แต่ตัดสินจาก stateDef=s2 เองไม่ใช่ target จึงไม่ถูกบังคับ — ตรงตามที่ Step 2 ไม่ควรมีช่องนี้)
+  var currentMainStepN = stateDef ? parseInt(parentStepOrder_(stateDef.station_order), 10) : 0;
+  var currentStepCfg = STEP_FIELD_CONFIG_[currentMainStepN] || {};
+  var currentRequiresBookNo = currentStepCfg.mode === 'date_bookno' || currentStepCfg.mode === 'date_bookno_duedate';
+  if (currentRequiresBookNo && !rawBookNo) {
+    return { ok: false, errors: ['กรุณาระบุเลขหนังสือ'], work: work };
+  }
+
   var newState = stationsMap[transition.to_state];
   if (!newState) return { ok: false, errors: ['ไม่พบ state ปลายทาง (' + transition.to_state + ')'], work: work };
 
@@ -270,6 +282,26 @@ function logStuckAtFirstStationDiagnosis(workId) {
 /** wrapper ไม่ต้องใส่ parameter — กด Run จาก Editor dropdown ได้ตรง (work_id จาก regression report 25/11/2569) */
 function logStuckAtFirstStationDiagnosisForReportedWork() {
   logStuckAtFirstStationDiagnosis('3a5c208a-cc08-4d89-94fb-7e70e9df3e8c');
+}
+
+/**
+ * Diagnostic (2026-11-25 รอบ 2 — ผล migrateRestoreStep2DirectDecision() ออกมาว่า s2_s3_1/s2_s3_2 เป็น
+ * "true -> true" (ไม่ได้เปลี่ยนจาก false) และไม่เจอ transition_id="s2_s3" เลย — ขัดกับสมมติฐานเดิมที่ว่า
+ * s2_s3_1/s2_s3_2 เคยถูกปิดจาก migrateAddState3Hub() ต้องตรวจสภาพจริงทั้งหมดของ from_state="s2"/"s3" ตอนนี้
+ * ก่อนสรุปอะไรต่อ ไม่เดา) รันจาก Editor โดยตรง ไม่ต้องใส่ parameter
+ */
+function logWorkflowTransitionsFromS2AndS3() {
+  var ss = getSpreadsheet_();
+  var transitions = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS));
+  ['s2', 's3', 's3_1', 's3_2'].forEach(function (fromKey) {
+    Logger.log('--- transitions จาก from_state="' + fromKey + '" ---');
+    var rows = transitions.filter(function (t) { return t.from_state === fromKey; });
+    if (!rows.length) { Logger.log('  (ไม่มีแถวเลย)'); return; }
+    rows.forEach(function (t) {
+      Logger.log('  transition_id=' + t.transition_id + ' to_state=' + t.to_state + ' active=' + t.active +
+        ' (typeof: ' + typeof t.active + ') button_label=' + JSON.stringify(t.button_label) + ' result_value=' + JSON.stringify(t.result_value));
+    });
+  });
 }
 
 /**
