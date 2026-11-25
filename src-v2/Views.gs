@@ -3413,8 +3413,17 @@ function regsuccessResponsibleBoxHtml_(roster) {
 function renderWorkSavedDataCard_(ss, work) {
   // ข้อ 4/5 — "ข้อมูลบุคคล" reuse field-row-name/field-row-position เดิมเป๊ะจากฟอร์ม Register (ข้อ 37 acceptance
   // test ต้อง visually เหมือนกัน) แค่เปลี่ยน <input>/<select> เป็น <div class="ro-value"> อ่านอย่างเดียว
+  // 2026-11-25 — requirement "เลขทะเบียนต่อท้ายหัวข้อข้อมูลบุคคล" ข้อ 3: registration_no ในระบบนี้คือ
+  // work.tracking_no ตัวเดียวกับที่ทุกหน้า (Owner/Registry/Workflow) ใช้แสดง "เลขทะเบียน" อยู่แล้ว (ไม่มีคอลัมน์
+  // ชื่อ registration_no แยกต่างหากในชีต Works — ตรวจ field จริงแล้วตามที่ขอ) แสดงเป็น string ตรงๆ ไม่แปลงเป็น
+  // Number (ข้อ 3 "ห้ามแปลง registration_no เป็น Number") badge นี้อยู่ใน span inline-block ต่อท้ายข้อความหัวข้อ
+  // เดิมเลย ไม่แก้ .reg-section-title (ใช้ร่วมกับหัวข้ออื่น/ฟอร์ม Register ก่อนบันทึกด้วย — ข้อ 5 "ไม่ต้องแก้หน้า
+  // Register ก่อนบันทึกข้อมูล")
+  var regNoBadgeHtml = work.tracking_no
+    ? '<span class="swsd-regno-badge">เลขทะเบียน ' + escapeHtml_(work.tracking_no) + '</span>'
+    : '';
   var personalInfoHtml = '' +
-    '<div class="reg-section"><div class="reg-section-title">ข้อมูลบุคคล</div>' +
+    '<div class="reg-section"><div class="reg-section-title">ข้อมูลบุคคล' + regNoBadgeHtml + '</div>' +
     '<div class="field-row field-row-name">' +
     regsuccessRoFieldHtml_('คำนำหน้าชื่อ', work.title_name) +
     regsuccessRoFieldHtml_('ชื่อ', work.first_name) +
@@ -4095,6 +4104,10 @@ var STAFF_CSS_ = '' +
   // ให้ฟอร์มกระชับขึ้น, คำนำหน้าชื่อ+ชื่อ+นามสกุล อยู่บรรทัดเดียวกัน (สัดส่วน ~20/40/40 บน desktop)
   '.reg-section{margin-bottom:16px;}.reg-section:last-of-type{margin-bottom:0;}' +
   '.reg-section-title{font-size:.8rem;font-weight:700;color:var(--navy);margin:0 0 10px;padding-bottom:6px;border-bottom:1px solid var(--border);letter-spacing:.2px;}' +
+  // เลขทะเบียนต่อท้ายหัวข้อ "ข้อมูลบุคคล" (renderWorkSavedDataCard_ เท่านั้น — span inline-block ลอยต่อท้าย
+  // ข้อความหัวข้อเดิมในบรรทัดเดียวกันโดยไม่ต้องแก้ .reg-section-title ที่ใช้ร่วมกับหัวข้ออื่น/ฟอร์ม Register)
+  '.swsd-regno-badge{display:inline-block;margin-left:12px;font-family:"Sarabun",sans-serif;font-size:16px;' +
+  'font-weight:700;background:#e1f2e6;color:#196b43;border-radius:6px;padding:4px 12px;vertical-align:middle;}' +
   // 2026-11-18 — Success Page รอบ 2: กล่อง value อ่านอย่างเดียว (ไม่มี dropdown arrow/focus/date picker — สเปคข้อ 5)
   // reuse ขนาด/font เดียวกับ .input เดิมเป๊ะ แค่พื้นหลังอ่อนกว่า+ไม่มีเส้นขอบเด่น ให้รู้ว่า "บันทึกแล้ว" ไม่ใช่กรอกได้
   '.ro-value{font-family:inherit;font-size:.92rem;padding:9px 10px;border:1px solid transparent;border-radius:8px;background:#f2f6f7;color:var(--text);min-height:1.3em;word-wrap:break-word;}' +
