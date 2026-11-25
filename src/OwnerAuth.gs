@@ -1091,10 +1091,13 @@ function renderOwnerFullDetailSection_(fullWithSkips) {
 function renderOwnerResultCard_(work, info, currentStation, stationsMap, currentStationEntryDate) {
   var iconByTone = { done: '&#10003;', danger: '&#10007;', revision: '&#9888;', pending: '' };
 
-  var mainOrder = currentStation ? parentStepOrder_(currentStation.station_order || '') : '';
-  var mainLabel = mainOrder ? ownerMainStepLabelFor_(mainOrder, stationsMap || {}).main : '';
+  // 2026-11-25 — requirement "ข้อความขั้นตอนปัจจุบันต้องตรงกับ Owner Timeline" ข้อ 1/5: เดิมใช้
+  // ownerMainStepLabelFor_ (OWNER_STATE_LABELS_, ชุดข้อความ 10-step คนละชุดกับ Timeline) เปลี่ยนมาใช้
+  // ownerStepLabelForStationOrder_ (PublicTrack.gs) ตัวเดียวกับที่ renderOwnerMilestoneItem_ (Views.gs,
+  // ส่วน "เส้นทางการดำเนินงาน") ใช้จริง — Single Source of Truth ร่วม ไม่สร้าง mapping ซ้ำ
+  var ownerStepLabel = currentStation ? ownerStepLabelForStationOrder_(currentStation.station_order) : '';
   var currentLineHtml = '<div class="owner-result-current-line">' +
-    '<span class="owner-result-current-label">ขั้นตอนปัจจุบัน ::</span> ' + escapeHtml_(mainLabel) + '</div>';
+    '<span class="owner-result-current-label">ขั้นตอนปัจจุบัน ::</span> ' + escapeHtml_(ownerStepLabel) + '</div>';
   // 2026-11-10 ตาม Requirement 6/11/2569 — วันที่ของ "ขั้นตอนปัจจุบัน" เอง (คนละบรรทัดกับ "วันที่ผ่านขั้นตอนนี้"
   // ด้านล่างที่ใช้ work.updated_at ตอนมีผลการพิจารณา) มาจาก StatusHistory จริงของ current_station_key
   // (currentStationEntryDate, คำนวณใน buildPublicResultData_ ด้วย findStationEntryDateByHistory_ เดิม) ไม่ใช่

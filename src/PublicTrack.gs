@@ -585,6 +585,23 @@ function resolveOwnerStep_(stationOrder) {
   return 0;
 }
 
+/**
+ * 2026-11-25 — requirement "ข้อความขั้นตอนปัจจุบันต้องตรงกับ Owner Timeline": root cause ของความไม่ตรงกันคือ
+ * กล่อง "ขั้นตอนปัจจุบัน" (renderOwnerResultCard_, OwnerAuth.gs) เดิมใช้ ownerMainStepLabelFor_(mainOrder,
+ * stationsMap) ซึ่งอ่าน OWNER_STATE_LABELS_ (ชุดข้อความ 10-step คนละชุดกับ Timeline) ส่วน Timeline
+ * (renderOwnerMilestoneItem_, Views.gs) ใช้ OWNER_REVISION_TIMELINE_STEPS_[r].label (ชุดข้อความ 8-step ที่ผู้ใช้
+ * อนุมัติ) — สองจุดนี้ไม่เคยใช้แหล่งข้อความเดียวกันมาตั้งแต่ต้น ฟังก์ชันนี้คือ Single Source of Truth ร่วม: ใช้
+ * resolveOwnerStep_ (ตัวเดียวกับที่ buildOwnerRevisionTimeline_ ใช้ตัดสิน Owner Step ปัจจุบัน) + label จาก
+ * OWNER_REVISION_TIMELINE_STEPS_ ตรงๆ ไม่สร้าง mapping ข้อความซ้ำชุดใหม่ รับ station_order จริงของ
+ * current_station_key (เช่น "7.2") คืนข้อความ Owner-facing ตรงกับ Timeline เป๊ะ คืน '' ถ้า resolve ไม่ได้ (ไม่เคย
+ * เกิดกับข้อมูลจริง — กันไว้เผื่ออนาคต)
+ */
+function ownerStepLabelForStationOrder_(stationOrder) {
+  var n = resolveOwnerStep_(stationOrder);
+  var row = OWNER_REVISION_TIMELINE_STEPS_.filter(function (r) { return r.order === n; })[0];
+  return row ? row.label : '';
+}
+
 function buildOwnerRevisionTimeline_(steps, stationsMap, work) {
   if (!steps) return null;
   var currentStation = (stationsMap || {})[work.current_station_key] || null;
