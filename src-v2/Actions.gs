@@ -231,6 +231,48 @@ function logStep7BadgeDiagnosis(trackingNo) {
 }
 
 /**
+ * Diagnostic (2026-11-25 — ตรวจ regression "กด update ข้อมูลไม่ได้" ปุ่มจาง/เทาตลอด) — สมมติฐานที่ต้องยืนยัน:
+ * ปุ่ม "✓ อัปเดตข้อมูล" disabled เพราะ "ไม่มี .swfg-input ที่ไม่ disabled อยู่บนหน้าเลย" ซึ่งเกิดได้ถ้างานนี้ยังค้าง
+ * อยู่ที่ station แรกจริง (s1, STEP_FIELD_CONFIG_ mode 'readonly_register' = ไม่มี control ให้กดเสมอไม่ว่า state
+ * จะเป็นอะไร — ดูคอมเมนต์เต็มที่ registerNewWork_, Register.gs) งานนี้ถ้าถูกลงทะเบียนก่อนแก้บั๊ก auto-advance
+ * (deploy @22) จะไม่ถูกแก้ย้อนหลังให้ เพราะ auto-advance ทำงานแค่ตอนลงทะเบียนครั้งเดียวเท่านั้น ไม่ใช่โค้ดใหม่คิดขึ้น
+ * เป็นการตรวจค่าจริงในชีตล้วนๆ ไม่แก้ข้อมูลใดๆ รันจาก Editor โดยตรง (ไม่มี _ ต่อท้ายชื่อ)
+ */
+function logStuckAtFirstStationDiagnosis(workId) {
+  var ss = getSpreadsheet_();
+  var work = findWorkById_(ss, workId);
+  if (!work) { Logger.log('=== ไม่พบงาน work_id="' + workId + '" ==='); return; }
+
+  var firstStation = getFirstActiveStation_(ss);
+  Logger.log('work_id = ' + work.work_id + ' tracking_no = ' + work.tracking_no);
+  Logger.log('current_station_key = ' + work.current_station_key);
+  Logger.log('first active station (getFirstActiveStation_) = ' + firstStation.station_key);
+  Logger.log('ค้างอยู่ station แรกจริงหรือไม่ = ' + (work.current_station_key === firstStation.station_key));
+
+  var transitions = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS));
+  var fromFirst = transitions.filter(function (t) { return t.active && t.from_state === firstStation.station_key; });
+  Logger.log('--- active transitions จาก station แรก (' + firstStation.station_key + ') ---');
+  fromFirst.forEach(function (t) {
+    Logger.log('transition_id=' + t.transition_id + ' to_state=' + t.to_state + ' button_label=' + JSON.stringify(t.button_label));
+  });
+  Logger.log('จำนวน active transition จาก station แรก = ' + fromFirst.length + ' (ต้องเป็น 1 พอดี ถึงจะ auto-advance ได้ตอนลงทะเบียนใหม่)');
+
+  var stationsMap = getStationsMap_(ss);
+  var currentStateDef = stationsMap[work.current_station_key];
+  var user = { role: 'Admin', organization: '(diagnostic-admin)' };
+  var eligible = computeEligibleTransitions_(ss, work, currentStateDef, user);
+  Logger.log('eligibleTransitions (สมมติเป็น Admin) จาก current_station_key จริง = ' + eligible.length + ' ตัว');
+  eligible.forEach(function (t) { Logger.log('  -> transition_id=' + t.transition_id + ' to_state=' + t.to_state); });
+
+  Logger.log('=== ถ้า "ค้างอยู่ station แรก" = true -> ยืนยัน root cause: งานนี้ลงทะเบียนก่อนมี auto-advance (deploy @22) ไม่มีทางขยับสถานะจาก UI ได้เลย ต้องรัน migration แก้ย้อนหลัง ===');
+}
+
+/** wrapper ไม่ต้องใส่ parameter — กด Run จาก Editor dropdown ได้ตรง (work_id จาก regression report 25/11/2569) */
+function logStuckAtFirstStationDiagnosisForReportedWork() {
+  logStuckAtFirstStationDiagnosis('3a5c208a-cc08-4d89-94fb-7e70e9df3e8c');
+}
+
+/**
  * 2026-10-21 ตามข้อแก้ไขผู้บริหาร ข้อ 8 — Admin กำหนด/แก้ไข "วันครบกำหนดแก้ไข" ย้อนหลังให้งานที่ผลรอบ 1 เป็น
  * "แก้ไข 2/6 เดือน" (s7_2/s7_3) อยู่แล้ว แต่ revision_due_date ยังว่าง (เช่น transition เกิดขึ้นก่อนมี feature
  * นี้) ไม่ใช่ state transition ใหม่ — ไม่แตะ current_station_key/current_status_public/evaluation_result เลย

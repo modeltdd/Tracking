@@ -447,6 +447,68 @@ function migrateAddStatusHistoryBookNoColumn() {
   Logger.log('=== migrateAddStatusHistoryBookNoColumn เสร็จ — เพิ่มคอลัมน์ใหม่ในชีต StatusHistory: ' + newCols.join(', ') + ' (ที่ตำแหน่งคอลัมน์ ' + (realHeaderLen + 1) + ') ===');
 }
 
+/** action_by marker สำหรับ transition ที่เขียนโดย migration (ไม่ใช่เจ้าหน้าที่กดจริง) — แยกจาก
+ *  LEGACY_IMPORT_MARKER_ (LegacyMigration.gs, ใช้กับงานนำเข้าจากระบบเดิม) เพราะความหมายคนละอย่าง: งานนี้ลงทะเบียน
+ *  ในระบบปัจจุบันแล้วจริง แค่ "ค้าง" ที่ station แรกเพราะ bug (ดู migrateAutoAdvanceStuckFirstStationWorks ด้านล่าง) */
+var MIGRATION_SYSTEM_MARKER_ = 'auto-advance-migration@system';
+
+/**
+ * 2026-11-25 — แก้ regression "กด update ข้อมูลไม่ได้ ปุ่มจาง/เทาตลอด" ยืนยัน root cause แล้วด้วย
+ * logStuckAtFirstStationDiagnosis (Actions.gs, รัน 25/11/2569): งานที่ลงทะเบียน "ก่อน" deploy @22 (วันที่แก้
+ * s1_s2 auto-advance ตอนลงทะเบียน) ยังค้างอยู่ที่ station แรก (s1, STEP_FIELD_CONFIG_ mode 'readonly_register' =
+ * ไม่มี control ให้กดเลยไม่ว่า state จะเป็นอะไร) เพราะ fix เดิมทำงานแค่ตอนลงทะเบียนใหม่เท่านั้น ไม่ย้อนแก้งานเก่า
+ * ที่ลงทะเบียนไปแล้ว — migration นี้ตามไปแก้ย้อนหลังเฉพาะงานที่ค้างแบบนี้จริงเท่านั้น ใช้ rule เดียวกับ
+ * registerNewWork_ (Register.gs) เป๊ะ: auto-fire เฉพาะกรณี "active transition จาก station แรกมีทางเดียวจริง"
+ * (เช็คจาก WorkflowTransitions ชีตจริง ไม่เดา/ไม่ fix 's1'/'s2' ตรงๆ) ถ้ามีมากกว่า 1 ทาง (แตกสายจริง) ยกเลิกทันที
+ * ไม่แก้อะไรเลย (กันข้าม transition/เดาผล) ปลอดภัยรันซ้ำได้ (idempotent) เพราะรอบที่ 2 จะไม่พบงานค้างเหลือแล้ว
+ * รันจาก Editor โดยตรง (ไม่มี _ ต่อท้ายชื่อ — ขึ้น dropdown ได้)
+ */
+function migrateAutoAdvanceStuckFirstStationWorks() {
+  var ss = getSpreadsheet_();
+  var station = getFirstActiveStation_(ss);
+
+  var transitions = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS))
+    .filter(function (t) { return t.active && t.from_state === station.station_key; });
+  if (transitions.length !== 1) {
+    Logger.log('=== ยกเลิก: active transition จาก station แรก (' + station.station_key + ') มี ' + transitions.length +
+      ' ทาง ไม่ใช่ 1 ทางพอดี — ไม่ auto-advance ให้ (กันข้ามจุดแตกสายจริงโดยไม่รู้ตัว) ===');
+    return;
+  }
+  var transition = transitions[0];
+  var nextStation = getStationsMap_(ss)[transition.to_state];
+  if (!nextStation) {
+    Logger.log('=== ยกเลิก: ไม่พบ station ปลายทาง "' + transition.to_state + '" ในชีต WorkflowStates ===');
+    return;
+  }
+
+  var works = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS))
+    .filter(function (w) { return w.current_station_key === station.station_key; });
+  Logger.log('พบงานค้างอยู่ station แรก (' + station.station_key + ') จำนวน ' + works.length + ' รายการ');
+  if (!works.length) { Logger.log('=== ไม่มีงานค้าง — ไม่ต้องทำอะไร ==='); return; }
+
+  var historySheet = ss.getSheetByName(SHEET.STATUS_HISTORY);
+  var nowTs = now_();
+  works.forEach(function (w) {
+    var newOwnerOrg = resolveResponsibleOrg_(nextStation, w);
+    updateWorkRow_(ss, w.work_id, {
+      current_station_key: nextStation.station_key,
+      current_status_public: nextStation.public_status,
+      current_owner_org: newOwnerOrg,
+      next_step_text: nextStation.public_hint || '',
+    });
+    appendRowByHeader_(historySheet, SHEET_HEADERS[SHEET.STATUS_HISTORY], {
+      history_id: Utilities.getUuid(), work_id: w.work_id, tracking_no: w.tracking_no, action: 'transition',
+      from_station: station.station_key, to_station: nextStation.station_key,
+      from_org: station.org, to_org: newOwnerOrg,
+      action_by: MIGRATION_SYSTEM_MARKER_, action_by_org: '', action_date: nowTs,
+      note: transition.button_label + ' (migration แก้งานค้างย้อนหลัง 25/11/2569)',
+      revision_reasons: '', revision_due_date: '', attachment_url: '', created_at: nowTs, book_no: '',
+    });
+    Logger.log('แก้แล้ว: work_id=' + w.work_id + ' tracking_no=' + w.tracking_no + ' ' + station.station_key + ' -> ' + nextStation.station_key);
+  });
+  Logger.log('=== เสร็จสิ้น: แก้ไปทั้งหมด ' + works.length + ' รายการ ===');
+}
+
 /** สร้าง+seed ชีต Master Data ใหม่ — ข้ามการ seed ถ้าชีตมีข้อมูลอยู่แล้ว (MasterMedicalDomains/Specialties
  *  เก็บไว้เป็นหลักฐานเดิม ไม่ลบ แต่เลิก seed/อ้างอิงต่อแล้ว 2026-09-15 รอบ 3 — ดูเหตุผลที่ Constants.gs) */
 function migrateAddMasterDataSheets_() {

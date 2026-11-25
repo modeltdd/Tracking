@@ -1206,6 +1206,7 @@ function renderWorkDetailBody_(ss, work, history, stationsMap, baseUrl, user, er
           ? (stationsMap[h.to_station] ? stationsMap[h.to_station].station_name : h.to_station)
           : (ACTION_LABELS_[h.action] || h.action);
         var actorText = h.action_by === LEGACY_IMPORT_MARKER_ ? 'นำเข้าข้อมูลจากระบบเดิม'
+          : h.action_by === MIGRATION_SYSTEM_MARKER_ ? 'ระบบแก้ไขอัตโนมัติ (migration แก้งานค้าง)'
           : ((h.action_by_org || '-') + (h.action_by ? ' (' + h.action_by + ')' : ''));
         return '<div class="pub-audit-item">' +
           '<div class="pub-audit-head"><span>' + escapeHtml_(label) + '</span><span class="pub-audit-date">' + formatDateTh_(h.action_date) + '</span></div>' +
