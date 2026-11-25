@@ -509,6 +509,49 @@ function migrateAutoAdvanceStuckFirstStationWorks() {
   Logger.log('=== เสร็จสิ้น: แก้ไปทั้งหมด ' + works.length + ' รายการ ===');
 }
 
+/**
+ * 2026-11-25 — แก้ BUG-01/BUG-02 (Smoke Test 25/11/2569): Root cause ยืนยันแล้วจาก PART D ของ requirement —
+ * ผู้ใช้ต้องการให้ Step 2 (s2 "ตรวจสอบเอกสาร") เป็นจุดตัดสินครบถ้วน/ไม่ครบถ้วนจริงๆ (ไปที่ s3_1 "ครบถ้วน-ส่งเลขา"/
+ * s3_2 "ไม่ครบถ้วน-ส่งคืนหน่วยงาน" โดยตรง) ไม่ใช่ผ่าน bare hub s3 แบบที่ migrateAddState3Hub() เคยปรับไว้ก่อนหน้า —
+ * เปิด active ของ s2_s3_1/s2_s3_2 กลับมา + ปิด s2_s3 (bare hub) ไม่แตะ station/transition อื่นเลย (s3_s3_1/
+ * s3_s3_2 ของเดิมก็ปิด active อยู่แล้ว ไม่ต้องยุ่ง) ผลข้างเคียงที่ตั้งใจ: Step 3 (bare s3) เลิกเป็น decision hub
+ * เอง (ไม่มีใครเดินเข้า s3 อีกต่อไป) กลายเป็น single-transition date+book_no ธรรมดา แก้ BUG-02 (two-submit) ไปด้วย
+ * โดยไม่ต้อง auto-chain โค้ดเพิ่มเลย เพราะ s3_1/s3_2 คือ main step 3 ของตัวเองอยู่แล้ว (1 แถว 1 submit พอดี)
+ */
+function migrateRestoreStep2DirectDecision() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS);
+  var headers = SHEET_HEADERS[SHEET.WORKFLOW_TRANSITIONS];
+  var idCol = headers.indexOf('transition_id') + 1;
+  var activeCol = headers.indexOf('active') + 1;
+  var lastRow = sheet.getLastRow();
+  var ids = sheet.getRange(2, idCol, lastRow - 1, 1).getValues();
+
+  var targets = { s2_s3: false, s2_s3_1: true, s2_s3_2: true };
+  var changed = [];
+  for (var i = 0; i < ids.length; i++) {
+    var tid = String(ids[i][0]);
+    if (!targets.hasOwnProperty(tid)) continue;
+    var rowNum = i + 2;
+    var oldVal = sheet.getRange(rowNum, activeCol).getValue();
+    sheet.getRange(rowNum, activeCol).setValue(targets[tid]);
+    changed.push(tid + ': ' + oldVal + ' -> ' + targets[tid]);
+  }
+  Logger.log('=== เปลี่ยน active ของ transition ===\n' + changed.join('\n'));
+
+  // เช็คงานที่ยังค้างอยู่ bare s3 ตอนนี้ (ถ้ามี) — หลังปิด s2_s3 แล้วจะไม่มีใครเดินเข้า s3 อีก แต่ของเก่าที่ค้างอยู่
+  // แล้วจะไม่มี eligible transition เหลือเลย (s3_s3_1/s3_s3_2 ปิดอยู่แล้วก่อนหน้านี้) ไม่กล้าเดาว่าควรไปทาง
+  // ครบถ้วน/ไม่ครบถ้วน (ต้องให้คนตัดสิน) แค่รายงานไว้ ไม่แตะข้อมูลงานเหล่านี้เลย
+  var stuckAtBareS3 = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS)).filter(function (w) { return w.current_station_key === 's3'; });
+  if (stuckAtBareS3.length) {
+    Logger.log('=== คำเตือน: พบงาน ' + stuckAtBareS3.length + ' รายการค้างอยู่ station "s3" (bare) อยู่ก่อนรัน migration นี้ — ' +
+      'ต้องให้เจ้าหน้าที่ตัดสินครบถ้วน/ไม่ครบถ้วนเองผ่านหน้า Admin (reassign ไป s3_1/s3_2 ตรงๆ) ไม่ได้แก้อัตโนมัติให้ ===');
+    stuckAtBareS3.forEach(function (w) { Logger.log('  work_id=' + w.work_id + ' tracking_no=' + w.tracking_no); });
+  } else {
+    Logger.log('=== ไม่มีงานค้างอยู่ bare s3 — ไม่ต้องทำอะไรเพิ่ม ===');
+  }
+}
+
 /** สร้าง+seed ชีต Master Data ใหม่ — ข้ามการ seed ถ้าชีตมีข้อมูลอยู่แล้ว (MasterMedicalDomains/Specialties
  *  เก็บไว้เป็นหลักฐานเดิม ไม่ลบ แต่เลิก seed/อ้างอิงต่อแล้ว 2026-09-15 รอบ 3 — ดูเหตุผลที่ Constants.gs) */
 function migrateAddMasterDataSheets_() {

@@ -1277,6 +1277,26 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
     doneMap[h.to_station] = { enteredAt: h.action_date, historyId: h.history_id, createdAt: h.created_at, bookNo: h.book_no };
   });
 
+  // 2026-11-25 — requirement "แก้ BUG-01/BUG-02": คืน Step 2 (s2) ให้เป็นจุดตัดสินครบถ้วน/ไม่ครบถ้วนจริงตรงๆ
+  // (เปิด s2_s3_1/s2_s3_2 + ปิด s2_s3 — ดู migrateRestoreStep2DirectDecision, Setup.gs) ผลลัพธ์ที่เลือกจะไปลง
+  // to_station=s3_1/s3_2 ซึ่งอยู่คนละ main step (3) กับ station ที่ตัดสิน (s2, main step 2) ต่าง จาก step 7 เดิม
+  // ที่ station ตัดสิน (s7) กับผลลัพธ์ (s7_1-4) อยู่ main step เดียวกัน (7) — rep แบบเดิมที่สแกนแค่ doneMap ของ
+  // สถานีใน "กลุ่มเดียวกับแถวนี้" (groupStations) จะหาผลของ step 2 ไม่เจอเลย (ผลไปอยู่กลุ่ม step 3 แทน) จึงต้องมี
+  // แผนที่แยกนี้ keyed ด้วย from_station (ไม่ใช่ to_station แบบ doneMap) ให้รู้ว่า "หัว hub นี้ (bare station ใดๆ)
+  // ถูก resolve ไปทางไหนแล้วจริง" โดยไม่สนใจว่าปลายทางจะอยู่ main step ไหน — ใช้เป็น fallback เสริม (ไม่แทนที่ rep
+  // เดิม) เฉพาะตอนสแกนกลุ่มเดียวกันแล้วไม่เจอผล (ดู renderStaffWorkflowRowsTable_) จึงไม่กระทบ step 7 ที่ยังหาเจอ
+  // ในกลุ่มตัวเองอยู่แล้วเหมือนเดิมทุกประการ
+  var hubResolutionByFromStation = {};
+  history.forEach(function (h) {
+    if (h.action !== 'transition' || !h.from_station || !h.to_station) return;
+    var prevEntry = hubResolutionByFromStation[h.from_station];
+    if (!prevEntry || new Date(h.created_at).getTime() >= new Date(prevEntry.createdAt).getTime()) {
+      hubResolutionByFromStation[h.from_station] = {
+        toStation: h.to_station, enteredAt: h.action_date, historyId: h.history_id, createdAt: h.created_at, bookNo: h.book_no,
+      };
+    }
+  });
+
   var skippedMainSteps = computeSkippedMainSteps_(data.steps);
   var currentKey = work.current_station_key;
   var currentStateDef = stationsMap[currentKey];
@@ -1317,10 +1337,13 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
   // 2026-11-05 รอบ 2 — requirement ใหม่ "Step 2/7 ต้องแสดงผลที่เลือกต่อท้ายชื่อขั้นตอน" ต้องรู้ว่า main step
   // ไหนเป็น "จุดแตกสายจริง" (decision hub) แบบ generic ไม่ hardcode เลข step (ตรวจ code จริงก่อนแก้ — ห้ามเดา)
   // นับจำนวน active transition จริงที่ออกจาก "station เปล่า" ของแต่ละ main step จาก WorkflowTransitions เดิม
-  // (โหลดครั้งเดียวที่นี่ ไม่ query ซ้ำต่อแถว) จุดที่มี >1 ทางออกจริง = จุดแตกสายจริง (ปัจจุบันคือ step 3 hub
-  // "ส่งเอกสารให้เลขาคณะกรรมการฯ" ที่ตัดสิน ครบถ้วน(3.1)/ไม่ครบถ้วน(3.2) — ไม่ใช่ step 2 "ตรวจสอบเอกสาร" ตามที่
-  // requirement เรียก เพราะ s2_s3_1/s2_s3_2 ถูกปิด active จริงจาก migrateAddState3Hub() ไปแล้ว ดูคอมเมนต์เต็มที่
-  // renderStaffWorkflowRowsTable_ — และ step 7 "เลขาแจ้งผลการพิจารณามาที่ สนง เขต" เดิม)
+  // (โหลดครั้งเดียวที่นี่ ไม่ query ซ้ำต่อแถว) จุดที่มี >1 ทางออกจริง = จุดแตกสายจริง — และ step 7
+  // "เลขาแจ้งผลการพิจารณามาที่ สนง เขต" เดิม)
+  // 2026-11-25 — UPDATE (requirement "แก้ BUG-01/BUG-02"): ย่อหน้าด้านบนอธิบายสถานะ "ก่อน" แก้ (ตอนนั้น s2 มี
+  // active transition ทางเดียว ไม่ใช่ decision hub) หลังรัน migrateRestoreStep2DirectDecision() (Setup.gs) แล้ว
+  // s2 เป็น decision hub จริงแทน (ครบถ้วน(s3_1)/ไม่ครบถ้วน(s3_2)) ส่วน step 3 bare (s3) เลิกเป็น decision hub แล้ว
+  // (ไม่มีใครเดินเข้า s3 อีกต่อไป) branchFromCount คำนวณจากชีตจริงเสมอ ไม่ hardcode เลข step จึงสะท้อนค่าใหม่เองโดย
+  // ไม่ต้องแก้โค้ดจุดนี้เพิ่ม
   var transitionRows = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS));
   var branchFromCount = {};
   transitionRows.forEach(function (t) {
@@ -1329,7 +1352,8 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
   });
 
   return {
-    isAdmin: user.role === 'Admin', doneMap: doneMap, skippedMainSteps: skippedMainSteps, currentKey: currentKey,
+    isAdmin: user.role === 'Admin', doneMap: doneMap, hubResolutionByFromStation: hubResolutionByFromStation,
+    skippedMainSteps: skippedMainSteps, currentKey: currentKey,
     currentStateDef: currentStateDef, eligibleTransitions: eligibleTransitions, resolvedFirstRound: resolvedFirstRound,
     allStations: allStations, mainStepNumbers: mainStepNumbers, currentMainStepNumber: currentMainStepNumber,
     auditByMainStep: auditByMainStep, branchFromCount: branchFromCount,
@@ -1354,9 +1378,12 @@ function swftAuditFieldLabel_(fieldChanged) {
  * เฉพาะตาราง Staff นี้เท่านั้น ไม่กระทบ OWNER_RESULT_OUTCOME_/Owner View แต่อย่างใด
  */
 var STAFF_STEP_RESULT_BADGE_ = {
-  s3_1: { text: 'ครบถ้วน → ส่งเลขา', tone: 'pass' },
-  s3_2: { text: 'ไม่ครบถ้วน → ส่งคืนหน่วยงาน', tone: 'fail' },
-  s3_3: { text: 'ไม่ครบถ้วน → ส่งคืนหน่วยงาน', tone: 'fail' }, // state เดิมที่เลิกใช้แล้ว (ดู migrateAddState3Hub) เก็บไว้เผื่องานเก่าอ้างถึง
+  // 2026-11-25 — requirement "แก้ BUG-01" ข้อ B1: สีเขียว/แดงเฉพาะเจาะจง (#1f8a4c/#b23a3a) ต่างจาก tone 'pass'/
+  // 'fail' ที่ step 7 ใช้ร่วมกัน (ห้ามเปลี่ยนสี step 7 ตาม PART H) จึงแยก tone ใหม่ step2pass/step2fail เฉพาะ
+  // badge นี้เท่านั้น (ดู CSS .swft-result-badge-step2pass/-step2fail)
+  s3_1: { text: 'ครบถ้วน → ส่งเลขา', tone: 'step2pass' },
+  s3_2: { text: 'ไม่ครบถ้วน → ส่งคืนหน่วยงาน', tone: 'step2fail' },
+  s3_3: { text: 'ไม่ครบถ้วน → ส่งคืนหน่วยงาน', tone: 'step2fail' }, // state เดิมที่เลิกใช้แล้ว (ดู migrateAddState3Hub) เก็บไว้เผื่องานเก่าอ้างถึง
   s7_1: { text: 'ผ่าน', tone: 'pass' },
   s7_2: { text: 'แก้ไข 2 เดือน', tone: 'revision2' },
   s7_3: { text: 'แก้ไข 6 เดือน', tone: 'revision3' },
@@ -1741,6 +1768,19 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // ตามข้อ 10 "กรณียังไม่ได้เลือก ไม่ต้องมี badge ว่าง")
     var bareStation = groupStations.filter(function (s) { return String(s.station_order) === String(n); })[0];
     var isDecisionHub = bareStation && model.branchFromCount[bareStation.station_key] > 1;
+    // 2026-11-25 — requirement "แก้ BUG-01": สำหรับ step 2 (s2) ผลที่เลือก (ครบถ้วน=s3_1/ไม่ครบถ้วน=s3_2) ตกไปอยู่
+    // คนละ main step group (3) กับ station ที่ตัดสิน (s2, group 2) rep ด้านบน (สแกนแค่ doneMap ของสถานีใน
+    // groupStations เดียวกับแถวนี้) จึงหาไม่เจอ — ใช้ model.hubResolutionByFromStation (keyed ด้วย from_station,
+    // ข้าม main step ได้) เป็น fallback เสริมเฉพาะตอนสแกนกลุ่มเดียวกันแล้วไม่เจอผลจริง (rep ว่าง หรือยังเป็น bare
+    // station ตัวเอง) เท่านั้น — step 7 (ผลอยู่กลุ่มเดียวกับ station ตัดสินอยู่แล้ว) ไม่เข้าเงื่อนไขนี้เลย พฤติกรรม
+    // เดิมไม่เปลี่ยน
+    if (isDecisionHub && bareStation && (!rep || rep.stationKey === bareStation.station_key)) {
+      var hubResolved = model.hubResolutionByFromStation[bareStation.station_key];
+      if (hubResolved) {
+        rep = { enteredAt: hubResolved.enteredAt, historyId: hubResolved.historyId, stationKey: hubResolved.toStation,
+          createdAt: hubResolved.createdAt, bookNo: hubResolved.bookNo };
+      }
+    }
     // 2026-11-05 รอบ 3 — requirement ใหม่ ข้อ 5/10/14/20 ย้าย badge ผลที่เลือกออกเป็นคอลัมน์แยก "ผลการเลือก /
     // รายละเอียด" (เดิมต่อท้ายชื่อขั้นตอนในคอลัมน์ "ขั้นตอน" — ย้ายเฉยๆ ไม่เปลี่ยน logic การคำนวณผล) ขั้นตอนที่ไม่ใช่
     // จุดแตกสาย หรือจุดแตกสายที่ยังไม่ resolve ให้แสดง "-" เสมอ (ห้าม null/undefined/ว่างเปล่า ตามข้อ 14)
@@ -1831,14 +1871,19 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         // requirement แทน "วันที่ดำเนินการ (เป็น ...)" ทั่วไป (ค่าเดียวกัน ยังเขียนลง StatusHistory.action_date
         // เดิม ไม่ใช่ field ใหม่ — แค่เปลี่ยนป้ายให้ตรงความหมายทางธุรกิจของ step นี้เท่านั้น)
         var dateFieldLabel = stepCfg.mode === 'date_bookno_duedate' ? 'วันที่รับหนังสือ' : ('วันที่ดำเนินการ (เป็น ' + escapeHtml_(targetName) + ')');
+        // 2026-11-25 — requirement "แก้ BUG-01" ข้อ B1/B3: Step 2 (usesCheckbox=true, STEP_FIELD_CONFIG_) เป็น
+        // decision hub ตัดสินครบถ้วน/ไม่ครบถ้วนแล้ว (ไม่ใช่ single-transition checkbox อีกต่อไป) แต่ยังต้อง "ไม่
+        // แสดงช่องกรอกวันที่/เลขหนังสือ" ตามที่ระบุเดิม (book_no ถูก usesBookNo gate อยู่แล้ว — เพิ่มแค่ action_date)
+        // ไม่ส่ง action_date ไปเลยแปลว่า performStateTransition_ (Actions.gs) ใช้ now() เป็นค่าเริ่มต้นเอง (ของเดิม
+        // รองรับอยู่แล้ว ไม่ต้องแก้ backend) ตรงตาม PART B4 "Backend ต้องยังบันทึก Timestamp ตามระบบเดิม"
         dateInputHtml += '<div class="wf-confirm wtbl-panel swft-branch-form" id="' + escapeHtml_(panelId) + '"' + (isReopen ? ' data-auto-open="1"' : '') + '>' +
           '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form" style="border:none;padding:0;margin:0">' +
           '<input type="hidden" name="form_action" value="state_transition">' +
           '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
           '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
           '<input type="hidden" name="transition_id" value="' + escapeHtml_(t.transition_id) + '">' +
-          '<div class="field"><label>' + dateFieldLabel + '</label>' +
-          '<input class="input" type="date" name="action_date" value="' + escapeHtml_(isReopen ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required></div>' +
+          (usesCheckbox ? '' : '<div class="field"><label>' + dateFieldLabel + '</label>' +
+          '<input class="input" type="date" name="action_date" value="' + escapeHtml_(isReopen ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required></div>') +
           (usesBookNo ? '<div class="field"><label>เลขหนังสือ</label>' +
             '<input class="input" type="text" name="book_no" value="' + escapeHtml_(isReopen ? (stepPrevValues.book_no || '') : '') + '"></div>' : '') +
           (needsDueDate ? '<div class="field"><label>วันครบกำหนดแก้ไข</label>' +
@@ -5054,6 +5099,9 @@ PUBLIC_CSS_ += '' +
   '.swft-result-badge-revision2{background:#fbecc0;color:#8a6300;border-color:#f3dd96;}' +
   '.swft-result-badge-revision3{background:#f3dd96;color:#6b4e00;border-color:#e8c547;}' +
   '.swft-result-badge-neutral{background:#eef1f3;color:var(--muted);border-color:var(--border);}' +
+  // 2026-11-25 — สีเฉพาะที่ผู้ใช้ระบุ (B1) สำหรับผล Step 2 ครบถ้วน/ไม่ครบถ้วนเท่านั้น ไม่ใช้ร่วมกับ .swft-result-badge-pass/-fail เดิม (step 7 ใช้อยู่ ห้ามกระทบ)
+  '.swft-result-badge-step2pass{background:#e3f5ea;color:#1f8a4c;border-color:#b9e4c8;}' +
+  '.swft-result-badge-step2fail{background:#fbe8e6;color:#b23a3a;border-color:#f0c4bf;}' +
   // 2026-11-19 — PART H: วันครบกำหนดแก้ไข ต่อท้าย badge ผล 7.2/7.3 ในคอลัมน์เดียวกัน (ไม่มีคอลัมน์แยก)
   '.swft-result-due{font-size:.72rem;color:var(--muted);margin-top:3px;}' +
   '.swft-col-date .swfg-input{height:34px;}' + // ข้อ 7 — ปกติไม่สูงเกินแถว ยกเว้น branch row (ข้อ 7 ข้อยกเว้น)
