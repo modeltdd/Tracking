@@ -362,7 +362,13 @@ var REVISION_DUE_DATE_STATE_KEYS_ = { s7_2: true, s7_3: true };
  */
 var STEP_FIELD_CONFIG_ = {
   1: { mode: 'readonly_register' },
-  2: { mode: 'date' },
+  // 2026-11-25 — requirement "Step 2 ใช้ Checkbox เหมือน Step 4-6": เปลี่ยนจาก 'date' เป็น 'checkbox' จุดเดียว
+  // ที่นี่ (renderStaffWorkflowRowsTable_/buildStaffWorkflowModel_, Views.gs อ่าน mode นี้แบบ generic อยู่แล้ว
+  // ไม่มี if(n===2) hardcode ที่ไหนอีก) ไม่กระทบจุดแตกสายครบถ้วน/ไม่ครบถ้วนเลย เพราะ business rule นั้นอยู่ที่
+  // main step 3 (s3_s3_1/s3_s3_2) คนละ transition กับ s2_s3 ที่ step นี้ใช้จริง (s2_s3_1/s2_s3_2 ถูกปิด active ใน
+  // ชีตจริงไปแล้วตั้งแต่ migrateAddState3Hub() — ยืนยันจาก WorkflowTransitions จริง ไม่เดา) ติ๊ก "ดำเนินการแล้ว"
+  // ยังคงแค่ fire transition s2_s3 เดิมเท่านั้น ไม่ใช่การเลือกผลครบถ้วน/ไม่ครบถ้วนแต่อย่างใด
+  2: { mode: 'checkbox' },
   3: { mode: 'date_bookno' },
   4: { mode: 'checkbox' },
   5: { mode: 'checkbox' },
