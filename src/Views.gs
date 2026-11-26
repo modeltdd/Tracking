@@ -1838,6 +1838,13 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
 
   var rowsHtml = '';
   var templatesHtml = '';
+  // 2026-11-26 — requirement "UI Consolidation" PART B/H2: เก็บผลคำนวณของทุก internal main step (1-10) ไว้ก่อน
+  // ตัวแปรเดิม (state/rep/resultCellHtml/dateInputHtml/ฯลฯ) คำนวณเหมือนเดิมทุกประการ ไม่แก้ logic ข้างในเลยสักจุด
+  // (H1 "ห้ามเปลี่ยน Workflow Code เดิม"/"ห้ามข้าม Transition") แค่เปลี่ยนจาก "push เป็น <tr> ทันที" เป็น "เก็บไว้
+  // ก่อน" แล้วค่อยประกอบเป็นแถวตาม DISPLAY_STEP_CONFIG_ (Constants.gs) ทีหลัง ข้อ H2 "UI ของ Display Step 2 เรียก
+  // Save Handler ของ Internal Step 2 และ 3 ตามหน้าที่เดิม" เป็นจริงโดยอัตโนมัติ เพราะ dateInputHtml/bookNoCellHtml/
+  // resultCellHtml ของแต่ละ internal step ยังผูกกับฟอร์ม/ชื่อ field เดิมทุกตัวอักษร ไม่ได้สร้างใหม่
+  var internalRowsByN = {};
 
   model.mainStepNumbers.forEach(function (n) {
     var groupStations = model.allStations.filter(function (s) { return parentStepOrder_(s.station_order) === String(n); });
@@ -2151,15 +2158,77 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       }
     }
 
-    rowsHtml += '<tr class="swft-row swft-row-' + state + '" data-step="' + n + '">' +
-      '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + badgeTone + '">' + badgeIcon + '</span></td>' +
-      '<td class="swft-col-step"><div class="swft-step-cell"><span class="swft-step-icon">' + staffStepIcon_(label) + '</span><span class="swft-step-name">' + escapeHtml_(label) + '</span></div></td>' +
-      '<td class="swft-col-result">' + resultCellHtml + '</td>' +
-      '<td class="swft-col-date">' + dateInputHtml + '</td>' +
-      '<td class="swft-col-bookno">' + bookNoCellHtml + '</td>' +
-      '<td class="swft-col-history">' + historyCellHtml + '</td>' +
-      '<td class="swft-col-detail">' + detailBtnHtml + '</td>' +
-      '</tr>' + inspectRowHtml;
+    // 2026-11-26 — เก็บผลลัพธ์ของ internal step นี้ไว้ (ดูคอมเมนต์ internalRowsByN ด้านบน) ยังไม่ประกอบเป็น <tr>
+    // ที่นี่ — ย้ายไปประกอบรวมตาม DISPLAY_STEP_CONFIG_ ด้านล่างแทน
+    internalRowsByN[n] = {
+      n: n, state: state, label: label, badgeTone: badgeTone, badgeIcon: badgeIcon,
+      resultCellHtml: resultCellHtml, dateInputHtml: dateInputHtml, bookNoCellHtml: bookNoCellHtml,
+      historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, inspectRowHtml: inspectRowHtml,
+      auditList: auditList, stepCfg: stepCfg,
+    };
+  });
+
+  // 2026-11-26 — requirement "UI Consolidation" PART B/D/F: ประกอบแถวจริงที่แสดงบนจอจาก DISPLAY_STEP_CONFIG_
+  // (Constants.gs) โดยอ่านผลที่คำนวณไว้แล้วของแต่ละ internal step (internalRowsByN) ไม่คำนวณ state/permission/
+  // ข้อมูลใดๆ ซ้ำเลย — แถวปกติ (internalCodes 1 ตัว) = ใช้ค่าของ internal row นั้นตรงๆ ทุกประการเหมือนเดิมทุกจุด
+  // แถวรวม (internalCodes หลายตัว, ตอนนี้มีแค่ step 2+3) = เลือกใช้ข้อมูลจาก internal row "ที่ active อยู่จริง"
+  // (C4: ยังไม่ตัดสิน -> โชว์ของ step 2 เอง (decision hub ไม่มีวันที่) / ตัดสินแล้ว -> โชว์ของ step 3 (วันที่+
+  // เลขหนังสือส่งเลขา/ส่งคืน) — resultCellHtml ใช้ของ step 2 เสมอ เพราะ badge ผลตรวจสอบ+ปุ่มแก้ไขอยู่ที่นั่นแล้ว
+  // ตาม PART A1 ประวัติ (F1) รวม 2 แหล่ง: inspection events ของ step 2 (รอบตรวจสอบ) + AuditLog ของ step 3
+  // (แก้ไขวันที่/เลขหนังสือย้อนหลัง) ไม่นับซ้ำกันเพราะเป็นคนละ field_changed/คนละแหล่งข้อมูลจริง
+  DISPLAY_STEP_CONFIG_.forEach(function (dispStep) {
+    var hubCode = dispStep.hubCode || dispStep.internalCodes[0];
+    var hubRow = internalRowsByN[hubCode];
+    if (!hubRow) return; // station กลุ่มนี้ไม่มีอยู่จริงในระบบ (ไม่ควรเกิด) — ข้ามอย่างปลอดภัย ไม่ render แถวว่าง
+
+    var lastCode = dispStep.internalCodes[dispStep.internalCodes.length - 1];
+    var lastRow = internalRowsByN[lastCode] || hubRow;
+    // แถวแทนตัว (representative) ของกลุ่ม: ถ้า hub (step แรกของกลุ่ม) ยังเป็น 'current' = ยังไม่ตัดสิน ใช้ของ hub
+    // เอง ถ้า hub 'done'/อื่นแล้ว (ตัดสินแล้ว) ใช้ของ internal step สุดท้ายที่มีจริง (step 3 สำหรับ step 2+3)
+    var activeRow = (dispStep.internalCodes.length > 1 && hubRow.state !== 'current') ? lastRow : hubRow;
+
+    var isIndented = !!(hubRow.stepCfg && hubRow.stepCfg.indentLevel);
+    var stepNameHtml = '<span class="swft-step-icon">' + staffStepIcon_(hubRow.label) + '</span>' +
+      '<span class="swft-step-name">' + escapeHtml_(hubRow.label) + '</span>';
+
+    // PART F1 — รวมประวัติจาก 2 แหล่งเฉพาะแถวที่รวม step หลายตัว (เช่น step 2+3): inspection events (เดิมของ
+    // step 2, from_station='s2') + AuditLog แก้ไขวันที่/เลขหนังสือของ step 3 (lastRow.auditList ถ้าต่าง row กัน)
+    var mergedHistoryCellHtml = hubRow.historyCellHtml;
+    var mergedDetailBtnHtml = hubRow.detailBtnHtml;
+    var mergedInspectRowHtml = hubRow.inspectRowHtml;
+    if (dispStep.internalCodes.length > 1 && lastRow !== hubRow && lastRow.auditList && lastRow.auditList.length) {
+      var editCount = lastRow.auditList.length;
+      var inspectCount = (hubRow.historyCellHtml.indexOf('มี ') === 0) ? parseInt(hubRow.historyCellHtml.replace(/\D/g, ''), 10) || 0 : 0;
+      var combinedCount = inspectCount + editCount;
+      mergedHistoryCellHtml = 'มี ' + combinedCount + ' รายการ';
+      var editItemsHtml = '<div class="swft-inspect-title">การแก้ไขวันที่/เลขหนังสือ</div>' + lastRow.auditList.map(function (a) {
+        return '<div class="swft-drawer-item">' +
+          '<div class="swft-drawer-time">' + formatDateTimeThBuddhist_(a.timestamp) + '</div>' +
+          '<div class="swft-drawer-row"><span class="swft-drawer-k">ผู้แก้ไข</span><span class="swft-drawer-v">' + escapeHtml_(a.user_email) + '</span></div>' +
+          '<div class="swft-drawer-row"><span class="swft-drawer-k">รายการ</span><span class="swft-drawer-v">' + escapeHtml_(swftAuditFieldLabel_(a.field_changed)) + '</span></div>' +
+          '<div class="swft-drawer-row"><span class="swft-drawer-k">เดิม</span><span class="swft-drawer-old">' + escapeHtml_(a.old_value || '-') + '</span></div>' +
+          '<div class="swft-drawer-row"><span class="swft-drawer-k">ใหม่</span><span class="swft-drawer-new">' + escapeHtml_(a.new_value || '-') + '</span></div>' +
+          '</div>';
+      }).join('');
+      var mergedInspectPanelId = 'swft-inspect-panel-' + dispStep.displayOrder;
+      mergedDetailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + mergedInspectPanelId + '"' +
+        ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>';
+      var innerPanelHtml = mergedInspectRowHtml
+        ? mergedInspectRowHtml.replace(/^<tr[^>]*><td colspan="7">/, '').replace(/<\/td><\/tr>$/, '')
+        : '';
+      mergedInspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + mergedInspectPanelId + '">' +
+        '<td colspan="7">' + innerPanelHtml + editItemsHtml + '</td></tr>';
+    }
+
+    rowsHtml += '<tr class="swft-row swft-row-' + activeRow.state + '" data-step="' + dispStep.displayOrder + '">' +
+      '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + activeRow.badgeTone + '">' + dispStep.displayOrder + '</span></td>' +
+      '<td class="swft-col-step"><div class="swft-step-cell' + (isIndented ? ' workflow-step-indent' : '') + '">' + stepNameHtml + '</div></td>' +
+      '<td class="swft-col-result">' + hubRow.resultCellHtml + '</td>' +
+      '<td class="swft-col-date">' + activeRow.dateInputHtml + '</td>' +
+      '<td class="swft-col-bookno">' + activeRow.bookNoCellHtml + '</td>' +
+      '<td class="swft-col-history">' + mergedHistoryCellHtml + '</td>' +
+      '<td class="swft-col-detail">' + mergedDetailBtnHtml + '</td>' +
+      '</tr>' + mergedInspectRowHtml;
   });
 
   var drawerShellHtml = '' +
@@ -5316,6 +5385,11 @@ PUBLIC_CSS_ += '' +
   // ย้าย flex ไปไว้ที่ div ชั้นในแทน (.swft-step-cell, ดู markup renderStaffWorkflowRowsTable_) td เองกลับไปเป็น
   // table-cell ปกติเหมือน td อื่นทุกคอลัมน์ เส้น border-bottom จึงเรียงระดับเดียวกันทั้งแถวแล้ว
   '.swft-step-cell{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}' +
+  // 2026-11-26 — PART D3-D5: ย่อหน้าชื่อขั้นตอนที่ใช้ Checkbox (internal step 4/5/6) เข้าไป 1 tab เฉพาะไอคอน+
+  // ชื่อขั้นตอนในคอลัมน์ "ขั้นตอน" เท่านั้น (วงกลมลำดับ/Checkbox/วันที่/เลขหนังสือ/ประวัติ/ปุ่มดูรายละเอียด ไม่ย่อ
+  // เพราะ .workflow-step-indent ใส่แค่ที่ div.swft-step-cell เท่านั้น ไม่กระทบ td อื่นเลย) 24px desktop ตามที่ระบุ
+  '.workflow-step-indent{padding-left:24px;}' +
+  '@media (max-width:640px){.workflow-step-indent{padding-left:14px;}}' +
   '.swft-step-icon{flex-shrink:0;font-size:.9rem;}' +
   '.swft-step-name{color:var(--text);line-height:1.35;}' +
   // 2026-11-05 รอบ 3 — requirement ใหม่ คอลัมน์แยก "ผลการเลือก / รายละเอียด" (เดิมต่อท้ายชื่อขั้นตอนในคอลัมน์

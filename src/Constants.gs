@@ -370,14 +370,39 @@ var STEP_FIELD_CONFIG_ = {
   // ยังคงแค่ fire transition s2_s3 เดิมเท่านั้น ไม่ใช่การเลือกผลครบถ้วน/ไม่ครบถ้วนแต่อย่างใด
   2: { mode: 'checkbox' },
   3: { mode: 'date_bookno' },
-  4: { mode: 'checkbox' },
-  5: { mode: 'checkbox' },
-  6: { mode: 'checkbox' },
+  // 2026-11-26 — requirement "UI Consolidation" PART D3-D5: indentLevel เพิ่มเข้า Step Configuration กลางเดียวกัน
+  // (ไม่สร้าง mapping แยก) ใช้ย่อหน้าชื่อขั้นตอนเฉพาะ main step ที่ใช้ Checkbox (4/5/6 — เลขาส่งเอกสารให้กรรมการ/
+  // ประธานนัดประชุม/กรรมการประชุมพิจารณา) ตามที่ระบุเป๊ะ ไม่ใช่ทุก checkbox step ในระบบ (step 2 ก็เป็น checkbox
+  // mode เหมือนกันแต่ไม่ต้องย่อหน้า — ตรวจแล้วตรงกับตัวอย่างโครงสร้างที่ผู้ใช้ให้มา)
+  4: { mode: 'checkbox', indentLevel: 1 },
+  5: { mode: 'checkbox', indentLevel: 1 },
+  6: { mode: 'checkbox', indentLevel: 1 },
   7: { mode: 'date_bookno_duedate' },
   8: { mode: 'date_bookno' },
   9: { mode: 'date_bookno' },
   10: { mode: 'date_bookno' },
 };
+
+/**
+ * 2026-11-26 — requirement "UI Consolidation" PART B2-B4: Display Mapping กลางเดียว (ไม่เขียนแยกหลายชุดในแต่ละ
+ * หน้า) แยก Display Order (เลขลำดับที่แสดงบนจอ 1-9) ออกจาก Internal Workflow Code (station_order จริงที่ใช้
+ * บันทึก/Transition/StatusHistory/AuditLog/Owner Timeline/Dashboard — ไม่เปลี่ยนที่ไหนเลย ใช้ mapping นี้แค่ตอน
+ * "แสดงผล" ในตาราง Staff Workflow เท่านั้น) internalCodes คือ main step number (parentStepOrder_ แบบเดิม ไม่ใช่
+ * station_order ทศนิยมดิบ) hubCode ใช้เฉพาะแถวที่รวมหลาย internal step เข้าด้วยกัน (ตอนนี้มีแค่ step 2+3) ระบุ
+ * ว่า "จุดตัดสินใจจริง" (bare station สำหรับเช็ค isDecisionHub) อยู่ที่ internal step ไหน — ไม่งั้น default เป็น
+ * internalCodes[0] (ทุกแถวอื่นมี internal code เดียว ไม่กำกวม)
+ */
+var DISPLAY_STEP_CONFIG_ = [
+  { displayOrder: 1, internalCodes: [1] },
+  { displayOrder: 2, internalCodes: [2, 3], hubCode: 2 },
+  { displayOrder: 3, internalCodes: [4] },
+  { displayOrder: 4, internalCodes: [5] },
+  { displayOrder: 5, internalCodes: [6] },
+  { displayOrder: 6, internalCodes: [7] },
+  { displayOrder: 7, internalCodes: [8] },
+  { displayOrder: 8, internalCodes: [9] },
+  { displayOrder: 9, internalCodes: [10] },
+];
 
 // เส้นทาง (transition) ระหว่าง state — 1 state ไปได้หลายทางถ้ามีมากกว่า 1 แถวที่ from ตรงกัน (จุดตัดสินใจ)
 // result_value: ถ้าไม่ว่าง จะเขียนลง Works.evaluation_result ตอนกดปุ่มนี้ (ใช้เป็นตัวกรอง "ผลการพิจารณา")
