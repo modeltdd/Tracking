@@ -1845,11 +1845,30 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           }
         }
         var isoVal = formatDateYYYYMMDD_(rep.enteredAt);
-        dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="action_date_' + escapeHtml_(rep.historyId) + '"' +
-          ' value="' + escapeHtml_(isoVal) + '" data-original="' + escapeHtml_(isoVal) + '"' + (canEditThis ? '' : ' disabled') + '>';
+        // 2026-11-26 — requirement "ขั้นตอนที่ 3 หลังบันทึกสำเร็จ ให้เป็น Read-only เหมือนขั้นตอนที่ 1" (PART B) —
+        // แถว done (ทุก step ที่ usesBookNo=true: 3/7/8/9/10) แสดงผลเป็น <span class="ro-value swft-readonly-cell">
+        // (คลาสเดียวกับ Step 1 เป๊ะ ตาม B4 "ห้ามสร้างรูปแบบคนละชุด") แทน <input> ที่แก้ได้ตรงๆ เสมอแบบเดิม — ไม่ได้
+        // ตัดความสามารถแก้ย้อนหลังทิ้ง (B8 "ให้ใช้กลไกแก้ไขข้อมูลเดิมของระบบ") แค่ซ่อนไว้หลังปุ่ม "แก้ไข" (reuse
+        // data-wf-toggle/.wtbl-panel เดิมทั้งระบบ ไม่สร้าง toggle ใหม่) — <input> เดิมทั้งคู่ (name="action_date_
+        // <id>"/"book_no_<id>", form="swfg-form") ยังอยู่ในหน้าเหมือนเดิมทุกประการข้างในพาเนลที่ซ่อนอยู่ ไม่กระทบ
+        // SWFT_DIRTY_SCRIPT_/performEditStepDate_/AuditLog ใดๆ เลย (querySelectorAll เจอ input แม้ถูกซ่อนด้วย CSS)
+        var editPanelId = 'swft-editpanel-' + rep.historyId;
+        var dateDisplayText = isoVal ? formatDateDDMMYYYYBuddhist_(rep.enteredAt) : '—';
+        var editToggleHtml = canEditThis
+          ? ' <button type="button" class="btn-outline swft-inline-edit-btn" data-wf-toggle="' + escapeHtml_(editPanelId) + '">แก้ไข</button>'
+          : '';
+        dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + editToggleHtml +
+          '<div class="wf-confirm wtbl-panel swft-inline-edit-panel" id="' + escapeHtml_(editPanelId) + '">' +
+          '<div class="field"><label>วันที่ดำเนินการ</label>' +
+          '<input type="date" class="input swfg-input" form="swfg-form" name="action_date_' + escapeHtml_(rep.historyId) + '"' +
+          ' value="' + escapeHtml_(isoVal) + '" data-original="' + escapeHtml_(isoVal) + '"' + (canEditThis ? '' : ' disabled') + '></div>' +
+          (usesBookNo ? '<div class="field"><label>เลขหนังสือ</label>' +
+            '<input type="text" class="input swfg-input" form="swfg-form" name="book_no_' + escapeHtml_(rep.historyId) + '"' +
+            ' value="' + escapeHtml_(rep.bookNo || '') + '" data-original="' + escapeHtml_(rep.bookNo || '') + '"' + (canEditThis ? '' : ' disabled') + '></div>' : '') +
+          '</div>';
+        // 2026-11-26 — B9 "ข้อมูลเดิมที่เลขหนังสือว่าง ให้แสดง 'ยังไม่ได้บันทึกเลขหนังสือ' ห้ามสร้างเลขหนังสือขึ้นเอง"
         bookNoCellHtml = usesBookNo
-          ? ('<input type="text" class="input swfg-input" form="swfg-form" name="book_no_' + escapeHtml_(rep.historyId) + '"' +
-            ' value="' + escapeHtml_(rep.bookNo || '') + '" data-original="' + escapeHtml_(rep.bookNo || '') + '"' + (canEditThis ? '' : ' disabled') + '>')
+          ? '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>'
           : '—';
       }
     } else if (state === 'current' && model.eligibleTransitions.length === 1) {
@@ -5121,6 +5140,10 @@ PUBLIC_CSS_ += '' +
   // 2026-11-25 — สีเฉพาะที่ผู้ใช้ระบุ (B1) สำหรับผล Step 2 ครบถ้วน/ไม่ครบถ้วนเท่านั้น ไม่ใช้ร่วมกับ .swft-result-badge-pass/-fail เดิม (step 7 ใช้อยู่ ห้ามกระทบ)
   '.swft-result-badge-step2pass{background:#e3f5ea;color:#1f8a4c;border-color:#b9e4c8;}' +
   '.swft-result-badge-step2fail{background:#fbe8e6;color:#b23a3a;border-color:#f0c4bf;}' +
+  // 2026-11-26 — PART B: ปุ่ม "แก้ไข" เล็กๆ ข้าง read-only display ของแถว done (ไม่สร้าง panel สไตล์ใหม่ —
+  // .wf-confirm เดิมให้ background/border/padding/display:none อยู่แล้ว)
+  '.swft-inline-edit-btn{font-size:.68rem;padding:3px 10px;height:auto;vertical-align:middle;margin-left:6px;}' +
+  '.swft-inline-edit-panel{text-align:left;}' +
   // 2026-11-19 — PART H: วันครบกำหนดแก้ไข ต่อท้าย badge ผล 7.2/7.3 ในคอลัมน์เดียวกัน (ไม่มีคอลัมน์แยก)
   '.swft-result-due{font-size:.72rem;color:var(--muted);margin-top:3px;}' +
   '.swft-col-date .swfg-input{height:34px;}' + // ข้อ 7 — ปกติไม่สูงเกินแถว ยกเว้น branch row (ข้อ 7 ข้อยกเว้น)
