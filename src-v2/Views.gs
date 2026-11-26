@@ -1350,13 +1350,21 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
     if (!t.active) return;
     branchFromCount[t.from_state] = (branchFromCount[t.from_state] || 0) + 1;
   });
+  // 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" PART F: s10 (ขั้นตอนสุดท้าย) ไม่มี active transition
+  // ออกเลย (ยืนยันจริงจาก logWorkflowTransitionsForStep6To9) ทำให้ main step ของมัน "current" ตลอดไปไม่มีวันเป็น
+  // "done" (n < currentMainStepNumber ไม่มีวันจริงเพราะ currentMainStepNumber ค้างที่ 10 เสมอ) เดิมตกไปใน branch
+  // "current, 0 eligible = ไม่มีสิทธิ์" ทำให้วันที่/เลขหนังสือที่บันทึกมาพร้อม transition เข้า s10 จริง (จากฟอร์ม
+  // ตัดสินผลที่ s7/s9_4 ซึ่งมีช่องวันที่/เลขหนังสือในตัวอยู่แล้ว) ไม่เคยถูกแสดงเป็น read-only เลย (บั๊กเดิมที่มีมา
+  // ก่อนรอบนี้ แค่เพิ่งถูกทดสอบเจอจาก PART F3) currentStationIsTerminal = true เฉพาะตอนไม่มี active transition
+  // ออกจาก current_station_key เลยสักเส้น (ไม่ใช่แค่ไม่มีสิทธิ์) ใช้แยกแยะ 2 กรณีนี้ใน renderStaffWorkflowRowsTable_
+  var currentStationIsTerminal = !transitionRows.some(function (t) { return t.active && t.from_state === work.current_station_key; });
 
   return {
     isAdmin: user.role === 'Admin', doneMap: doneMap, hubResolutionByFromStation: hubResolutionByFromStation,
     skippedMainSteps: skippedMainSteps, currentKey: currentKey,
     currentStateDef: currentStateDef, eligibleTransitions: eligibleTransitions, resolvedFirstRound: resolvedFirstRound,
     allStations: allStations, mainStepNumbers: mainStepNumbers, currentMainStepNumber: currentMainStepNumber,
-    auditByMainStep: auditByMainStep, branchFromCount: branchFromCount,
+    auditByMainStep: auditByMainStep, branchFromCount: branchFromCount, currentStationIsTerminal: currentStationIsTerminal,
   };
 }
 
@@ -1495,6 +1503,62 @@ function renderInspectionHistoryPanel_(events) {
     '</div>';
 
   return '<div class="swft-inspect-title">ประวัติการตรวจสอบเอกสาร</div>' + rowsHtml + pendingHtml + summaryHtml;
+}
+
+/**
+ * 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" (เลือกข้อ 2: ใช้ Workflow เดิม รองรับ 2 รอบพิจารณาสูงสุด
+ * เท่านั้น ไม่สร้าง Transition ใหม่) ดึงประวัติ "ผลการพิจารณา" ของ Display Step 6 สูงสุด 2 เหตุการณ์จริงจาก
+ * StatusHistory เดิม (append-only เดิม ไม่ใช่ field ใหม่):
+ *   รอบที่ 1 = แถว transition from_station='s7' (bare hub, 4 ทางเลือก — มีได้แค่แถวเดียวจริงเพราะ s7 ตัดสินครั้ง
+ *   เดียวตาม Business Rule ที่ยืนยัน) รอบที่ 2 = แถว transition from_station='s9_4' (2 ทางเลือกผ่าน/ไม่ผ่าน — ยืนยัน
+ *   จาก logWorkflowTransitionsForStep6To9 ว่า s9_4_s10_pass/s9_4_s10_fail ทั้งคู่ to_state='s10' เหมือนกัน แยก
+ *   ผลไม่ได้จาก to_station ต้องใช้ work.evaluation_result ปัจจุบันแทน — ปลอดภัยเพราะมีรอบ 2 ได้แค่ครั้งเดียวจริง
+ *   ตามที่ยืนยัน ไม่ต้องแยกราย event)
+ */
+function buildConsiderationEvents_(history, work) {
+  var events = [];
+  var round1 = history.filter(function (h) { return h.action === 'transition' && h.from_station === 's7'; })
+    .sort(function (a, b) { return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); })[0];
+  if (round1) {
+    var badge1 = STAFF_STEP_RESULT_BADGE_[round1.to_station];
+    events.push({
+      round: 1, resultText: badge1 ? badge1.text : round1.to_station, tone: badge1 ? badge1.tone : 'neutral',
+      actionDate: round1.action_date, bookNo: round1.book_no, dueDate: REVISION_DUE_DATE_STATE_KEYS_[round1.to_station] ? work.revision_due_date : '',
+      note: round1.note, actionBy: round1.action_by, actionByOrg: round1.action_by_org,
+    });
+  }
+  var round2 = history.filter(function (h) { return h.action === 'transition' && h.from_station === 's9_4'; })
+    .sort(function (a, b) { return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); })[0];
+  if (round2) {
+    var isPass2 = work.evaluation_result === 'ผ่าน';
+    events.push({
+      round: 2, resultText: work.evaluation_result || round2.to_station, tone: isPass2 ? 'step2pass' : 'step2fail',
+      actionDate: round2.action_date, bookNo: round2.book_no, dueDate: '',
+      note: round2.note, actionBy: round2.action_by, actionByOrg: round2.action_by_org,
+    });
+  }
+  return events;
+}
+
+/** Vertical list "ประวัติผลการพิจารณา" ของ Display Step 6 — รูปแบบเดียวกับ renderInspectionHistoryPanel_
+ *  (reuse CSS .swft-inspect-* ชุดเดียวกัน ไม่สร้าง component ใหม่) สูงสุด 2 รายการเสมอตามที่ยืนยัน (ไม่มี
+ *  ระยะเวลา/สรุปเหมือน Step 2 เพราะไม่ใช่ loop ส่งคืนซ้ำแบบเดียวกัน) */
+function renderConsiderationHistoryPanel_(events) {
+  if (!events.length) return '';
+  var rowsHtml = events.map(function (ev) {
+    var performedByText = ev.actionBy === LEGACY_IMPORT_MARKER_ ? 'นำเข้าข้อมูลจากระบบเดิม'
+      : (ev.actionByOrg || ev.actionBy) ? ((ev.actionByOrg || '-') + (ev.actionBy ? ' (' + ev.actionBy + ')' : ''))
+      : 'ไม่พบข้อมูลผู้ดำเนินการ';
+    return '<div class="swft-inspect-item swft-inspect-' + ev.tone + '">' +
+      '<div class="swft-inspect-head"><span class="swft-inspect-round">ผลการพิจารณาครั้งที่ ' + ev.round + '</span>' +
+      '<span class="swft-inspect-datetime">' + escapeHtml_(formatDateTimeThBuddhist_(ev.actionDate)) + '</span></div>' +
+      '<div class="swft-inspect-result">' + escapeHtml_(ev.resultText) + '</div>' +
+      (ev.bookNo ? '<div class="swft-inspect-note">เลขหนังสือ: ' + escapeHtml_(ev.bookNo) + '</div>' : '') +
+      (ev.dueDate ? '<div class="swft-inspect-note">ครบกำหนดแก้ไข: ' + escapeHtml_(formatDateDDMMYYYYBuddhist_(ev.dueDate)) + '</div>' : '') +
+      '<div class="swft-inspect-by">ผู้บันทึก: ' + escapeHtml_(performedByText) + '</div>' +
+      '</div>';
+  }).join('');
+  return '<div class="swft-inspect-title">ประวัติผลการพิจารณา</div>' + rowsHtml;
 }
 
 /** ชื่อขั้นตอนหลัก (เลขหน้าจุด n) แบบ internal — ไม่ใช้ OWNER_STATE_LABELS_/mainStepNameFor_ (สงวนไว้เฉพาะ
@@ -1851,7 +1915,13 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     var label = staffMainStepLabel_(n, model.allStations);
 
     var state;
-    if (n === model.currentMainStepNumber) state = 'current';
+    // 2026-11-26 — PART F (terminal station fix, ดูคอมเมนต์เต็มที่ currentStationIsTerminal ใน
+    // buildStaffWorkflowModel_): station ปัจจุบันไม่มี active transition ออกเลย (เช่น s10) ให้ถือเป็น 'done'
+    // แทน 'current' เพื่อ reuse branch read-only display เดิม (ไม่งั้นค้าง "ไม่มีสิทธิ์" ตลอดไป ทั้งที่ข้อมูล
+    // วันที่/เลขหนังสือจริงมีอยู่แล้วจากฟอร์มตัดสินผลที่พาเข้ามา)
+    if (n === model.currentMainStepNumber) {
+      state = (model.currentStationIsTerminal && model.eligibleTransitions.length === 0) ? 'done' : 'current';
+    }
     else if (model.skippedMainSteps[String(n)]) state = 'skipped';
     else if (n < model.currentMainStepNumber) state = 'done';
     else state = 'pending';
@@ -2187,6 +2257,37 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // เอง ถ้า hub 'done'/อื่นแล้ว (ตัดสินแล้ว) ใช้ของ internal step สุดท้ายที่มีจริง (step 3 สำหรับ step 2+3)
     var activeRow = (dispStep.internalCodes.length > 1 && hubRow.state !== 'current') ? lastRow : hubRow;
 
+    // 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" PART 4/6 (เลือกข้อ 2 — ใช้ Workflow เดิม): รอบที่ 2
+    // (ตัดสินผ่าน/ไม่ผ่านที่ s9_4 จริง — s9_4_s10_pass/s9_4_s10_fail เดิม ไม่มี transition ใหม่) ต้องแสดงฟอร์ม
+    // ตัดสินใจที่ "แถว Display Step 6" แทนแถว Display Step 8 ของมันเอง (UI Consolidation ล้วนๆ ตามที่ยืนยัน —
+    // current_station_key ยังเป็น 's9_4' เหมือนเดิมทุกประการ ไม่แตะ Internal State/Transition เลย) ยืม
+    // dateInputHtml/bookNoCellHtml ของ internal step 9 (ซึ่ง render ฟอร์ม 2 ตัวเลือกให้เองอยู่แล้วตามกลไกเดิม
+    // เพราะ model.eligibleTransitions.length===2 ตอนนั้น) มาแสดงที่ Display Step 6 แทน ส่วน Display Step 8 (แถว
+    // ของ internal step 9 เอง) แสดงข้อความเปลี่ยนทางแทน ไม่ให้มีฟอร์มซ้ำ 2 ที่
+    if (work.current_station_key === 's9_4') {
+      if (dispStep.displayOrder === 6) {
+        var s9RowForRedirect = internalRowsByN[9];
+        activeRow = { state: 'current', badgeTone: 'current',
+          dateInputHtml: s9RowForRedirect.dateInputHtml, bookNoCellHtml: s9RowForRedirect.bookNoCellHtml };
+      } else if (dispStep.displayOrder === 8) {
+        activeRow = { state: activeRow.state, badgeTone: activeRow.badgeTone,
+          dateInputHtml: '<span class="ro-value swft-readonly-cell">กรุณาบันทึกผลการพิจารณาครั้งสุดท้ายที่ขั้นตอนที่ 6</span>',
+          bookNoCellHtml: '—' };
+      }
+    }
+
+    // 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" PART 7 "ตารางหลักให้แสดงผลล่าสุด": เมื่อรอบที่ 2
+    // resolve แล้ว (work.evaluation_result='ผ่าน'/'ไม่ผ่าน' จริง) ให้ Display Step 6 โชว์ผลรอบ 2 แทนผลรอบ 1
+    // (hubRow.resultCellHtml เดิมรู้แค่ผลรอบ 1 เท่านั้น เพราะคำนวณจาก bare s7 hub ตัวเดียว) ไม่กระทบ step อื่น
+    var displayResultCellHtml = hubRow.resultCellHtml;
+    if (dispStep.displayOrder === 6) {
+      var round2Resolved = history.some(function (h) { return h.action === 'transition' && h.from_station === 's9_4'; });
+      if (round2Resolved && (work.evaluation_result === 'ผ่าน' || work.evaluation_result === 'ไม่ผ่าน')) {
+        var tone2 = work.evaluation_result === 'ผ่าน' ? 'step2pass' : 'step2fail';
+        displayResultCellHtml = '<span class="swft-result-badge swft-result-badge-' + tone2 + '">' + escapeHtml_(work.evaluation_result) + '</span>';
+      }
+    }
+
     var isIndented = !!(hubRow.stepCfg && hubRow.stepCfg.indentLevel);
     var stepNameHtml = '<span class="swft-step-icon">' + staffStepIcon_(hubRow.label) + '</span>' +
       '<span class="swft-step-name">' + escapeHtml_(hubRow.label) + '</span>';
@@ -2218,12 +2319,29 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         : '';
       mergedInspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + mergedInspectPanelId + '">' +
         '<td colspan="7">' + innerPanelHtml + editItemsHtml + '</td></tr>';
+    } else if (dispStep.displayOrder === 6) {
+      // 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" PART G: ประวัติผลการพิจารณา (สูงสุด 2 รอบ ตามที่
+      // ยืนยัน) แยกจาก AuditLog เดิมของ step 7 (G4 "ห้ามนับเหตุการณ์เดียวกันซ้ำจากหลายแหล่ง") — ใช้
+      // buildConsiderationEvents_ ใหม่ (StatusHistory เดิม, ไม่ใช่ field ใหม่) แทนที่ auditByMainStep ไปเลย
+      // สำหรับแถวนี้เท่านั้น (step อื่นยังใช้กติกาเดิมทั้งหมด)
+      var considerationEvents = buildConsiderationEvents_(history, work);
+      if (considerationEvents.length) {
+        mergedHistoryCellHtml = 'มี ' + considerationEvents.length + ' รายการ';
+        var considerationPanelId = 'swft-consider-panel-6';
+        mergedDetailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + considerationPanelId + '"' +
+          ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>';
+        mergedInspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + considerationPanelId + '">' +
+          '<td colspan="7">' + renderConsiderationHistoryPanel_(considerationEvents) + '</td></tr>';
+      } else {
+        mergedHistoryCellHtml = 'ไม่มี';
+        mergedDetailBtnHtml = '';
+      }
     }
 
     rowsHtml += '<tr class="swft-row swft-row-' + activeRow.state + '" data-step="' + dispStep.displayOrder + '">' +
       '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + activeRow.badgeTone + '">' + dispStep.displayOrder + '</span></td>' +
       '<td class="swft-col-step"><div class="swft-step-cell' + (isIndented ? ' workflow-step-indent' : '') + '">' + stepNameHtml + '</div></td>' +
-      '<td class="swft-col-result">' + hubRow.resultCellHtml + '</td>' +
+      '<td class="swft-col-result">' + displayResultCellHtml + '</td>' +
       '<td class="swft-col-date">' + activeRow.dateInputHtml + '</td>' +
       '<td class="swft-col-bookno">' + activeRow.bookNoCellHtml + '</td>' +
       '<td class="swft-col-history">' + mergedHistoryCellHtml + '</td>' +
