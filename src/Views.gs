@@ -1390,6 +1390,113 @@ var STAFF_STEP_RESULT_BADGE_ = {
   s7_4: { text: 'ไม่ผ่าน', tone: 'fail' },
 };
 
+/**
+ * 2026-11-26 — requirement "Step 2 ประวัติการตรวจสอบเอกสาร" PART A9/A10/A11: ทุกครั้งที่เจ้าหน้าที่ตัดสินครบถ้วน/
+ * ไม่ครบถ้วนที่ Step 2 ระบบเขียน StatusHistory แถวใหม่ action='transition' from_station='s2' อยู่แล้ว (append-only
+ * เดิม — ไม่เคยเขียนทับประวัติเก่า ดู performStateTransition_, Actions.gs) นี่คือ "1 รอบตรวจสอบเอกสาร" จริงตาม
+ * Business Key ของระบบ (to_station='s3_1'=ครบถ้วน/'s3_2'=ไม่ครบถ้วน — Internal Code เดิม ไม่ใช่ข้อความภาษาไทย ตาม
+ * ข้อ A11) action_date ของแถวนี้เป็นเวลาเซิร์ฟเวอร์เสมอ เพราะฟอร์มตัดสิน Step 2 ไม่มีช่องวันที่ให้พิมพ์เอง
+ * (usesCheckbox gate ที่ renderStaffWorkflowRowsTable_ ตัดช่อง action_date ออกจากฟอร์มนี้ไปแล้วตั้งแต่ก่อนหน้า —
+ * ข้อ A12 จึงเป็นจริงโดยอัตโนมัติ ไม่ต้องแก้เพิ่ม) note ที่บันทึกจริงคือ "<button_label> — <เหตุผลที่กรอก>" (ดู
+ * performStateTransition_) ตัดส่วน button_label (ซ้ำกับ badge ผลที่แสดงอยู่แล้ว) ออก เหลือแค่เหตุผลจริงที่กรอก
+ */
+function buildInspectionHistoryEvents_(history) {
+  return history
+    .filter(function (h) { return h.action === 'transition' && h.from_station === 's2'; })
+    .sort(function (a, b) { return new Date(a.created_at).getTime() - new Date(b.created_at).getTime(); })
+    .map(function (h) {
+      var badge = STAFF_STEP_RESULT_BADGE_[h.to_station];
+      var rawNote = String(h.note || '');
+      var prefix = badge ? badge.text + ' — ' : null;
+      var note = (prefix && rawNote.indexOf(prefix) === 0) ? rawNote.slice(prefix.length)
+        : (badge && rawNote === badge.text) ? '' : rawNote;
+      return {
+        historyId: h.history_id, toStation: h.to_station, actionDate: h.action_date,
+        note: note, actionBy: h.action_by, actionByOrg: h.action_by_org,
+      };
+    });
+}
+
+/**
+ * 2026-11-26 — PART A14: จัดรูปแบบระยะเวลาต่อเนื่อง (รวมวันหยุด/นอกเวลาราชการ ตามที่ระบุ ไม่ใช่เฉพาะวันทำการ) จาก
+ * มิลลิวินาทีดิบ คืน '' ถ้าค่าไม่ถูกต้อง (ลบ/NaN) ให้ผู้เรียกตัดสินใจเองว่าจะซ่อนบรรทัดทั้งหมดหรือไม่ (ข้อ A18
+ * "ห้ามแสดง 0 นาทีแทนข้อมูลที่สูญหาย" — ฟังก์ชันนี้คืนค่าจริงเสมอเมื่ออินพุตถูกต้อง ไม่ใช้ 0 เป็นค่า fallback)
+ */
+function formatDurationThai_(ms) {
+  if (typeof ms !== 'number' || isNaN(ms) || ms < 0) return '';
+  var totalMinutes = Math.floor(ms / 60000);
+  var days = Math.floor(totalMinutes / 1440);
+  var hours = Math.floor((totalMinutes % 1440) / 60);
+  var minutes = totalMinutes % 60;
+  if (days > 0) {
+    var parts = [days + ' วัน'];
+    if (hours > 0) parts.push(hours + ' ชั่วโมง');
+    if (minutes > 0) parts.push(minutes + ' นาที');
+    return parts.join(' ');
+  }
+  if (hours > 0) return hours + ' ชั่วโมง' + (minutes > 0 ? ' ' + minutes + ' นาที' : '');
+  return minutes + ' นาที';
+}
+
+/**
+ * 2026-11-26 — PART A6-A8/A15-A17: Vertical Timeline "ประวัติการตรวจสอบเอกสาร" ของ Step 2 เรียงเก่า->ใหม่ พร้อม
+ * ระยะเวลาระหว่างแต่ละเหตุการณ์ (A16 — ไม่ sum ทับซ้อน คำนวณตรงจาก timestamp แต่ละคู่จริงเท่านั้น) + สรุป Compact
+ * ท้าย Timeline (A17) เรียกเมื่อ events.length>0 เท่านั้น (ผู้เรียกเช็ค hasReturnedForRevision ไว้ก่อนแล้ว)
+ */
+function renderInspectionHistoryPanel_(events) {
+  if (!events.length) return '';
+  var rowsHtml = events.map(function (ev, i) {
+    var badge = STAFF_STEP_RESULT_BADGE_[ev.toStation] || { text: ev.toStation, tone: 'neutral' };
+    var durationHtml = '';
+    if (i > 0) {
+      var diffMs = new Date(ev.actionDate).getTime() - new Date(events[i - 1].actionDate).getTime();
+      var durText = formatDurationThai_(diffMs);
+      if (durText) {
+        var durLabel = ev.toStation === 's3_1' ? 'ระยะเวลาตั้งแต่ส่งคืนจนตรวจผ่าน' : 'ระยะเวลาตั้งแต่เหตุการณ์ก่อนหน้า';
+        durationHtml = '<div class="swft-inspect-duration">&#128337; ' + durLabel + ': ' + escapeHtml_(durText) + '</div>';
+      }
+    }
+    // A7 — ไม่พบชื่อผู้ดำเนินการ ให้แสดงข้อความนี้แทน ไม่แสดงค่าว่าง/undefined
+    var performedByText = ev.actionBy === LEGACY_IMPORT_MARKER_ ? 'นำเข้าข้อมูลจากระบบเดิม'
+      : (ev.actionByOrg || ev.actionBy) ? ((ev.actionByOrg || '-') + (ev.actionBy ? ' (' + ev.actionBy + ')' : ''))
+      : 'ไม่พบข้อมูลผู้ดำเนินการ';
+    return durationHtml +
+      '<div class="swft-inspect-item swft-inspect-' + badge.tone + '">' +
+      '<div class="swft-inspect-head"><span class="swft-inspect-round">ครั้งที่ ' + (i + 1) + '</span>' +
+      '<span class="swft-inspect-datetime">' + escapeHtml_(formatDateTimeThBuddhist_(ev.actionDate)) + '</span></div>' +
+      '<div class="swft-inspect-result">' + escapeHtml_(badge.text) + '</div>' +
+      (ev.note ? '<div class="swft-inspect-note">หมายเหตุ: ' + escapeHtml_(ev.note) + '</div>' : '') +
+      '<div class="swft-inspect-by">ผู้ดำเนินการ: ' + escapeHtml_(performedByText) + '</div>' +
+      '</div>';
+  }).join('');
+
+  var lastEvent = events[events.length - 1];
+  var pendingHtml = '';
+  // A15 — ยังไม่ resolve (ล่าสุดเป็นไม่ครบถ้วน) ห้ามบันทึกเวลาปัจจุบันเป็นวันสิ้นสุด แค่คำนวณสดตอน render เท่านั้น
+  if (lastEvent.toStation === 's3_2') {
+    var waitingText = formatDurationThai_(Date.now() - new Date(lastEvent.actionDate).getTime());
+    pendingHtml = '<div class="swft-inspect-pending">อยู่ระหว่างรอเอกสารแก้ไข' +
+      (waitingText ? ' — ระยะเวลาที่รอจนถึงปัจจุบัน: ' + escapeHtml_(waitingText) : '') + '</div>';
+  }
+
+  var returnCount = events.filter(function (ev) { return ev.toStation === 's3_2'; }).length;
+  var totalDurationHtml = '';
+  if (lastEvent.toStation === 's3_1' && returnCount > 0) {
+    var firstReturnIdx = -1;
+    for (var i2 = 0; i2 < events.length; i2++) { if (events[i2].toStation === 's3_2') { firstReturnIdx = i2; break; } }
+    var totalText = formatDurationThai_(new Date(lastEvent.actionDate).getTime() - new Date(events[firstReturnIdx].actionDate).getTime());
+    if (totalText) totalDurationHtml = '<div class="swft-inspect-summary-item">ระยะเวลารวม: ' + escapeHtml_(totalText) + '</div>';
+  }
+
+  var summaryHtml = '<div class="swft-inspect-summary">' +
+    '<div class="swft-inspect-summary-item">ตรวจสอบทั้งหมด: ' + events.length + ' ครั้ง</div>' +
+    '<div class="swft-inspect-summary-item">ส่งคืนแก้ไข: ' + returnCount + ' ครั้ง</div>' +
+    totalDurationHtml +
+    '</div>';
+
+  return '<div class="swft-inspect-title">ประวัติการตรวจสอบเอกสาร</div>' + rowsHtml + pendingHtml + summaryHtml;
+}
+
 /** ชื่อขั้นตอนหลัก (เลขหน้าจุด n) แบบ internal — ไม่ใช้ OWNER_STATE_LABELS_/mainStepNameFor_ (สงวนไว้เฉพาะ
  *  Owner Timeline ตามที่ requirement ห้ามแตะ) หา station "เปล่า" (order===String(n)) ก่อน ถ้าไม่มีใช้ station
  *  ลูกตัวแรกตามลำดับของเลขหลักนั้น (เช่น n=8 ไม่มี "s8" ตรงๆ ใช้ s8_1 แทน) */
@@ -1970,6 +2077,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     var detailBtnHtml = historyCount > 0
       ? '<button type="button" class="btn-outline swft-detail-btn" data-drawer-step="' + n + '" data-drawer-label="' + escapeHtml_(n + '. ' + label) + '">ดูรายละเอียด</button>'
       : '';
+    var inspectRowHtml = '';
 
     if (historyCount > 0) {
       var itemsHtml = auditList.map(function (a) {
@@ -1984,6 +2092,29 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       templatesHtml += '<template id="swft-drawer-tpl-' + n + '">' + itemsHtml + '</template>';
     }
 
+    // 2026-11-26 — requirement "Step 2 ประวัติการตรวจสอบเอกสาร" ข้อ A3/A4/A11/A19: step 2 นับ/แสดงประวัติคนละ
+    // กติกากับทุก step อื่น (ที่ยังใช้ auditByMainStep/AuditLog เดิมด้านบนไม่เปลี่ยนแปลง) — นับจาก StatusHistory
+    // เฉพาะ from_station='s2' เท่านั้น (ไม่ใช่ AuditLog ไม่ใช่ WorkflowTransition ทั่วไป) และแสดงปุ่ม "ดูรายละเอียด"
+    // เฉพาะตอนเคยมีการส่งคืนจริง (hasReturnedForRevision — ไม่ใช่แค่ historyCount>0 เพราะตรวจครั้งเดียวครบถ้วนทันที
+    // ก็นับเป็น 1 แต่ไม่ต้องมีปุ่มตามตัวอย่าง A3) override ทับค่า auditByMainStep ของ step 2 เท่านั้น (ข้อ A19
+    // "สำหรับขั้นตอนอื่นให้คงกติกาเดิม" — step 2 เดิมไม่เคยมี field_changed รูปแบบ action_date(s2)/book_no(s2) ใน
+    // AuditLog อยู่แล้ว เพราะไม่มีช่องให้แก้ย้อนหลัง จึง auditList ของ n=2 ว่างเปล่าตลอดอยู่ก่อนแล้ว ไม่ใช่การลบข้อมูล)
+    if (n === 2) {
+      var inspectionEvents = buildInspectionHistoryEvents_(history);
+      var hasReturnedForRevision = inspectionEvents.some(function (ev) { return ev.toStation === 's3_2'; });
+      historyCount = inspectionEvents.length;
+      historyCellHtml = hasReturnedForRevision ? ('มี ' + historyCount + ' รายการ') : 'ไม่มี';
+      var inspectPanelId = 'swft-inspect-panel-2';
+      detailBtnHtml = hasReturnedForRevision
+        ? '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + inspectPanelId + '"' +
+          ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>'
+        : '';
+      if (hasReturnedForRevision) {
+        inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + inspectPanelId + '">' +
+          '<td colspan="7">' + renderInspectionHistoryPanel_(inspectionEvents) + '</td></tr>';
+      }
+    }
+
     rowsHtml += '<tr class="swft-row swft-row-' + state + '" data-step="' + n + '">' +
       '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + badgeTone + '">' + badgeIcon + '</span></td>' +
       '<td class="swft-col-step"><div class="swft-step-cell"><span class="swft-step-icon">' + staffStepIcon_(label) + '</span><span class="swft-step-name">' + escapeHtml_(label) + '</span></div></td>' +
@@ -1992,7 +2123,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       '<td class="swft-col-bookno">' + bookNoCellHtml + '</td>' +
       '<td class="swft-col-history">' + historyCellHtml + '</td>' +
       '<td class="swft-col-detail">' + detailBtnHtml + '</td>' +
-      '</tr>';
+      '</tr>' + inspectRowHtml;
   });
 
   var drawerShellHtml = '' +
@@ -2140,22 +2271,33 @@ var STAFF_WORKFLOW_TOGGLE_SCRIPT_ = '' +
   'document.addEventListener("DOMContentLoaded", function () {' +
   'var buttons = document.querySelectorAll("[data-wf-toggle]");' +
   'var panels = document.querySelectorAll(".wtbl-panel");' +
-  'function closeAll() { panels.forEach(function (p) { p.style.display = "none"; }); }' +
+  // 2026-11-26 — requirement "Step 2 ประวัติตรวจสอบเอกสาร แบบ Inline Expandable Row" ข้อ A5: panel บางตัวตอนนี้
+  // เป็น <tr> (แถวใต้ตารางหลัก, colspan เต็ม) ไม่ใช่ <div> เหมือนเดิมทุกจุด — ต้องใช้ display:table-row ไม่ใช่
+  // block ไม่งั้นตารางพัง (คอลัมน์เลื่อน/เส้นขาดตามข้อห้าม) เช็คจาก tagName แทนที่จะ hardcode "block" เดิม
+  'function panelDisplay(p) { return p.tagName === "TR" ? "table-row" : "block"; }' +
+  // ข้อ A5: ปุ่มที่มี data-toggle-text-open/-closed ให้สลับข้อความ+ลูกศรตามสถานะเปิด-ปิด (ปุ่มเดิมที่ไม่มี 2
+  // attribute นี้ไม่ถูกแตะเลย — ไม่กระทบปุ่มแตกสาย/แก้ไขวันที่ที่มีอยู่แล้ว)
+  'function resetButtonText(btn) { var t = btn.getAttribute("data-toggle-text-closed"); if (t) btn.textContent = t; }' +
+  'function closeAll() { panels.forEach(function (p) { p.style.display = "none"; }); buttons.forEach(resetButtonText); }' +
   'buttons.forEach(function (btn) {' +
   'btn.addEventListener("click", function () {' +
   'var targetId = btn.getAttribute("data-wf-toggle");' +
   'var target = document.getElementById(targetId);' +
   'if (!target) return;' +
-  'var alreadyOpen = target.style.display === "block";' +
+  'var alreadyOpen = target.style.display !== "none" && target.style.display !== "";' +
   'closeAll();' +
-  'if (!alreadyOpen) { target.style.display = "block"; target.scrollIntoView({ behavior: "smooth", block: "center" }); }' +
+  'if (!alreadyOpen) {' +
+  'target.style.display = panelDisplay(target);' +
+  'target.scrollIntoView({ behavior: "smooth", block: "center" });' +
+  'var openText = btn.getAttribute("data-toggle-text-open"); if (openText) btn.textContent = openText;' +
+  '}' +
   '});' +
   '});' +
   'document.querySelectorAll(".wtbl-panel-cancel").forEach(function (btn) {' +
   'btn.addEventListener("click", closeAll);' +
   '});' +
   'var autoOpen = document.querySelector(".wtbl-panel[data-auto-open=\\"1\\"]");' +
-  'if (autoOpen) { autoOpen.style.display = "block"; autoOpen.scrollIntoView({ behavior: "smooth", block: "center" }); }' +
+  'if (autoOpen) { autoOpen.style.display = panelDisplay(autoOpen); autoOpen.scrollIntoView({ behavior: "smooth", block: "center" }); }' +
   // 2026-11-09 — บั๊กจริงที่พบจาก smoke test (ข้อ "เลือกผลการพิจารณาแล้วดูเหมือนไม่เกิดอะไรขึ้น"): บันทึกสำเร็จจริง
   // แต่ banner "บันทึกผลเรียบร้อย" อยู่เหนือตารางไกลเกินจะสังเกตเห็นหลัง reload — auto-scroll ไปหาให้เห็นชัดเหมือน
   // ที่ทำกับ autoOpen panel (error) ด้านบนอยู่แล้ว ไม่ใช่ logic ใหม่ แค่ reuse pattern เดิม
@@ -5159,6 +5301,30 @@ PUBLIC_CSS_ += '' +
   // .wf-confirm เดิมให้ background/border/padding/display:none อยู่แล้ว)
   '.swft-inline-edit-btn{font-size:.68rem;padding:3px 10px;height:auto;vertical-align:middle;margin-left:6px;}' +
   '.swft-inline-edit-panel{text-align:left;}' +
+  // 2026-11-26 — PART A6/A8/A17/D: Timeline "ประวัติการตรวจสอบเอกสาร" ของ Step 2 (แถว <tr> แทรกใต้แถวหลัก,
+  // colspan เต็ม) สีตามที่ระบุ: พื้นหลัง #f5f9f7 ขอบ #cfe3d7 ครบถ้วน=เขียว #1f8a4c/ไม่ครบถ้วน=แดง #b23a3a
+  // ระยะเวลา=Navy ตัวหนังสือ 12-14px
+  '.swft-inspect-row td{padding:0;}' +
+  '.swft-inspect-title{font-size:.82rem;font-weight:700;color:var(--navy);padding:14px 14px 6px;text-align:left;}' +
+  '.swft-inspect-item{position:relative;margin:0 14px 10px;padding:10px 12px 10px 22px;background:#f5f9f7;' +
+  'border:1px solid #cfe3d7;border-radius:8px;font-size:.78rem;color:var(--text);text-align:left;}' +
+  '.swft-inspect-item::before{content:"";position:absolute;left:9px;top:15px;width:9px;height:9px;' +
+  'border-radius:50%;background:var(--muted);}' +
+  '.swft-inspect-step2pass::before{background:#1f8a4c;}' +
+  '.swft-inspect-step2fail::before{background:#b23a3a;}' +
+  '.swft-inspect-head{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px 8px;font-size:.72rem;' +
+  'color:var(--muted);margin-bottom:4px;}' +
+  '.swft-inspect-round{font-weight:700;}' +
+  '.swft-inspect-result{font-weight:700;font-size:.85rem;}' +
+  '.swft-inspect-step2pass .swft-inspect-result{color:#1f8a4c;}' +
+  '.swft-inspect-step2fail .swft-inspect-result{color:#b23a3a;}' +
+  '.swft-inspect-note{margin-top:4px;}' +
+  '.swft-inspect-by{margin-top:4px;font-size:.72rem;color:var(--muted);}' +
+  '.swft-inspect-duration{margin:0 14px 10px 32px;font-size:.74rem;color:var(--navy);text-align:left;}' +
+  '.swft-inspect-pending{margin:0 14px 10px;padding:8px 12px;background:#fff6da;border:1px solid #e8c547;' +
+  'border-radius:8px;font-size:.78rem;color:#8a6300;text-align:left;}' +
+  '.swft-inspect-summary{margin:0 14px 14px;padding:10px 12px;background:#f5f9f7;border:1px solid #cfe3d7;' +
+  'border-radius:8px;font-size:.76rem;color:var(--text);display:flex;flex-wrap:wrap;gap:6px 16px;text-align:left;}' +
   // 2026-11-19 — PART H: วันครบกำหนดแก้ไข ต่อท้าย badge ผล 7.2/7.3 ในคอลัมน์เดียวกัน (ไม่มีคอลัมน์แยก)
   '.swft-result-due{font-size:.72rem;color:var(--muted);margin-top:3px;}' +
   '.swft-col-date .swfg-input{height:34px;}' + // ข้อ 7 — ปกติไม่สูงเกินแถว ยกเว้น branch row (ข้อ 7 ข้อยกเว้น)
