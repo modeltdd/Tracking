@@ -1103,22 +1103,22 @@ function renderOwnerResultCard_(work, info, currentStation, stationsMap, current
   // (currentStationEntryDate, คำนวณใน buildPublicResultData_ ด้วย findStationEntryDateByHistory_ เดิม) ไม่ใช่
   // received_date/current date เลย — ใช้ formatThaiDateOnly_ กลาง (Utils.gs) ตัดเวลาทิ้งเสมอ ถ้าไม่มีวันที่จริง
   // (null) ไม่ render บรรทัดนี้เลย (ไม่ให้ formatThaiDateOnly_ คืน '-' มาโผล่ — เช็ค truthy ของ input ก่อนเรียก)
+  // 2026-11-26 ตามที่ผู้ใช้ขอ — ตัดบรรทัดวันที่ใต้ "ขั้นตอนปัจจุบัน" ออก (ซ้ำกับวันที่ "ผ่านขั้นตอนนี้"/"ภายในวันที่"
+  // ด้านล่างอยู่แล้ว) currentDateText ยังคำนวณไว้เหมือนเดิม (เผื่อใช้จุดอื่น) แค่ไม่ประกอบเข้า currentLineHtml
   var currentDateText = currentStationEntryDate ? formatThaiDateOnly_(currentStationEntryDate) : '';
-  var currentDateLineHtml = currentDateText
-    ? '<div class="owner-result-updated">' + escapeHtml_(currentDateText) + '</div>'
-    : '';
 
   var outcomeHtml = '';
   if (info.isSub) {
     var subKey = info.subStation ? info.subStation.station_key : '';
     var tone = OWNER_RESULT_OUTCOME_[subKey] ? OWNER_RESULT_OUTCOME_[subKey].tone : info.subTone;
     var resultLabel = ownerLabelForStation_(info.subStation);
+    // 2026-11-26 ตามที่ผู้ใช้ขอ — ตัดกรอบ/พื้นสีหลังผลการพิจารณาออก (CSS .owner-result-badge.owner-result-outcome-*
+    // reset เป็น background/border:none เฉพาะ Banner นี้ — ไม่แตะ .owner-result-outcome ของ Timeline Step 3)
     outcomeHtml = '<div class="owner-result-badge owner-result-outcome-' + tone + '">' +
       '<span class="owner-result-outcome-icon">' + iconByTone[info.subTone] + '</span> ' + escapeHtml_(resultLabel) + '</div>';
-    // 2026-10-21 ตามข้อแก้ไขผู้บริหาร — ผลการพิจารณาเป็น "แก้ไข 2/6 เดือน" (s7_2/s7_3 เท่านั้น) ต้องแสดงวัน
-    // ครบกำหนดแก้ไขที่เจ้าหน้าที่เลือกไว้ด้วย รูปแบบ dd/mm/yyyy ปี พ.ศ. ไม่มีเวลา (formatDateDDMMYYYYBuddhist_
-    // คืน '' ถ้าไม่มีค่าจริง/invalid — ซ่อนบรรทัดทั้งหมดอัตโนมัติ ไม่แสดง "ภายในวันที่ :: -")
-    var dueDateText = REVISION_DUE_DATE_STATE_KEYS_[subKey] ? formatDateDDMMYYYYBuddhist_(work.revision_due_date) : '';
+    // 2026-11-26 ตามที่ผู้ใช้ขอ — เปลี่ยน format วันที่ครบกำหนดจาก dd/mm/yyyy เป็นรูปแบบไทยย่อ (เช่น "25 ก.ย. 2569")
+    // ใช้ formatThaiDateOnly_ เดียวกับบรรทัดขั้นตอนปัจจุบันเดิม (ตัวกลาง, Utils.gs) ไม่สร้าง formatter ใหม่
+    var dueDateText = REVISION_DUE_DATE_STATE_KEYS_[subKey] ? formatThaiDateOnly_(work.revision_due_date) : '';
     if (dueDateText) {
       outcomeHtml += '<div class="owner-result-outcome-duedate">ภายในวันที่ :: ' + escapeHtml_(dueDateText) + '</div>';
     }
@@ -1127,7 +1127,8 @@ function renderOwnerResultCard_(work, info, currentStation, stationsMap, current
   // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 2 — ลบบรรทัด "วันที่ :: ..." กรณีทั่วไป (ซ้ำกับข้อมูลใน
   // StatusHistory/Timeline อยู่แล้ว) เหลือเฉพาะ "วันที่ผ่านขั้นตอนนี้ :: ..." ตอนมีผลการพิจารณาจริง (info.isSub)
   // เท่านั้น ไม่ลบวันที่จริงออกจาก StatusHistory/Audit Log/Database/Timeline ใดๆ
-  var updatedDateText = formatDateDDMMYYYYBuddhist_(work.updated_at);
+  // 2026-11-26 ตามที่ผู้ใช้ขอ — เปลี่ยน format เป็นรูปแบบไทยย่อเดียวกับด้านบน (formatThaiDateOnly_)
+  var updatedDateText = formatThaiDateOnly_(work.updated_at);
   var updatedLineHtml = (info.isSub && updatedDateText)
     ? '<div class="owner-result-updated"><span class="owner-result-updated-label">วันที่ผ่านขั้นตอนนี้ ::</span> ' + escapeHtml_(updatedDateText) + '</div>'
     : '';
@@ -1135,7 +1136,6 @@ function renderOwnerResultCard_(work, info, currentStation, stationsMap, current
   return '' +
     '<div class="owner-result-card">' +
     currentLineHtml +
-    currentDateLineHtml +
     outcomeHtml +
     updatedLineHtml +
     '</div>';

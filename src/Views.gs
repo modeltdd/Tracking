@@ -4846,6 +4846,12 @@ var PUBLIC_CSS_ = '' +
   '.owner-result-badge{display:inline-block;max-width:100%;box-sizing:border-box;white-space:normal;' +
   'font-size:.85rem;font-weight:600;padding:6px 14px;border-radius:999px;border:1px solid transparent;' +
   'margin-top:8px;}' +
+  // 2026-11-26 ตามที่ผู้ใช้ขอ — เอากรอบ/พื้นสีหลัง badge ผลการพิจารณาออก (เฉพาะ Banner Owner นี้ — reset
+  // background/border/padding/border-radius ที่มาจาก tone class .owner-result-outcome-* ทับอีกที ไม่แตะ
+  // .owner-result-outcome ของ Timeline Step 3 เพราะ Timeline ไม่ได้ใช้ .owner-result-badge ร่วม)
+  '.owner-result-badge.owner-result-outcome-pass,.owner-result-badge.owner-result-outcome-revision2,' +
+  '.owner-result-badge.owner-result-outcome-revision3,.owner-result-badge.owner-result-outcome-fail{' +
+  'background:none;border:none;padding:0;border-radius:0;}' +
   // 2026-10-08 รอบ 12 — คลาสเดิมของรอบก่อน (ตัวใหญ่ "ขั้นตอนที่ N"/badge/คำบรรยายยาว) เลิกใช้ในหน้านี้แล้ว ไม่ได้
   // ลบ rule ทิ้ง (เผื่อใช้ที่อื่นภายหลัง): .owner-result-current-main, .owner-result-current-desc,
   // .owner-result-sub-label, .owner-result-head, .owner-result-icon*, .owner-result-main, .owner-result-desc
