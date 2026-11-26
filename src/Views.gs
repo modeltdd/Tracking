@@ -2257,24 +2257,11 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // เอง ถ้า hub 'done'/อื่นแล้ว (ตัดสินแล้ว) ใช้ของ internal step สุดท้ายที่มีจริง (step 3 สำหรับ step 2+3)
     var activeRow = (dispStep.internalCodes.length > 1 && hubRow.state !== 'current') ? lastRow : hubRow;
 
-    // 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" PART 4/6 (เลือกข้อ 2 — ใช้ Workflow เดิม): รอบที่ 2
-    // (ตัดสินผ่าน/ไม่ผ่านที่ s9_4 จริง — s9_4_s10_pass/s9_4_s10_fail เดิม ไม่มี transition ใหม่) ต้องแสดงฟอร์ม
-    // ตัดสินใจที่ "แถว Display Step 6" แทนแถว Display Step 8 ของมันเอง (UI Consolidation ล้วนๆ ตามที่ยืนยัน —
-    // current_station_key ยังเป็น 's9_4' เหมือนเดิมทุกประการ ไม่แตะ Internal State/Transition เลย) ยืม
-    // dateInputHtml/bookNoCellHtml ของ internal step 9 (ซึ่ง render ฟอร์ม 2 ตัวเลือกให้เองอยู่แล้วตามกลไกเดิม
-    // เพราะ model.eligibleTransitions.length===2 ตอนนั้น) มาแสดงที่ Display Step 6 แทน ส่วน Display Step 8 (แถว
-    // ของ internal step 9 เอง) แสดงข้อความเปลี่ยนทางแทน ไม่ให้มีฟอร์มซ้ำ 2 ที่
-    if (work.current_station_key === 's9_4') {
-      if (dispStep.displayOrder === 6) {
-        var s9RowForRedirect = internalRowsByN[9];
-        activeRow = { state: 'current', badgeTone: 'current',
-          dateInputHtml: s9RowForRedirect.dateInputHtml, bookNoCellHtml: s9RowForRedirect.bookNoCellHtml };
-      } else if (dispStep.displayOrder === 8) {
-        activeRow = { state: activeRow.state, badgeTone: activeRow.badgeTone,
-          dateInputHtml: '<span class="ro-value swft-readonly-cell">กรุณาบันทึกผลการพิจารณาครั้งสุดท้ายที่ขั้นตอนที่ 6</span>',
-          bookNoCellHtml: '—' };
-      }
-    }
+    // 2026-11-26 — requirement "ยกเลิกการตัดสินผ่าน/ไม่ผ่านรอบ 2 ทั้งหมด" (ผู้ใช้ยืนยัน): เดิมมี redirect ฟอร์ม
+    // ตัดสินใจรอบ 2 จาก Display Step 8 มาโผล่ที่ Display Step 6 แทน (ดู migrateDisableSecondRoundFailOption,
+    // Setup.gs) — ตอนนี้ s9_4 มี active transition เดียว (s9_4_s10_pass) ไม่มีตัวเลือกให้ตัดสินอีกแล้ว เดินหน้า
+    // 6->7->8->9 ตรงๆ ไม่ย้อนกลับ จึงตัด redirect ออก (Display Step 8 แสดงฟอร์ม/ข้อมูลของตัวเองตามกลไกเดิมปกติ)
+    // ไม่ลบ activeRow ตัวแปรทิ้ง ยังใช้ของ hub/lastRow ตรงๆ ตามปกติเหมือนทุก Display Step อื่น
 
     // 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" PART 7 "ตารางหลักให้แสดงผลล่าสุด": เมื่อรอบที่ 2
     // resolve แล้ว (work.evaluation_result='ผ่าน'/'ไม่ผ่าน' จริง) ให้ Display Step 6 โชว์ผลรอบ 2 แทนผลรอบ 1

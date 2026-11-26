@@ -552,6 +552,45 @@ function migrateRestoreStep2DirectDecision() {
   }
 }
 
+/**
+ * 2026-11-26 — requirement "ยกเลิกการตัดสินผ่าน/ไม่ผ่านรอบ 2 ทั้งหมด" (ผู้ใช้ยืนยันชัดเจน): หลังแก้ไขผลงานเสร็จ
+ * (เดินครบ s7_2/s7_3 -> s8.x -> s9.x -> s9_4) ให้ถือว่า "ผ่าน" เสมอ ไม่ต้องให้เจ้าหน้าที่เลือกผ่าน/ไม่ผ่านซ้ำอีกรอบ
+ * ปิด s9_4_s10_fail ทิ้ง (active=false) เหลือ s9_4_s10_pass ทางเดียว — s9_4 กลายเป็น single-transition ธรรมดา
+ * (ไม่มีตัวเลือกให้แสดงอีกต่อไป, renderStaffWorkflowRowsTable_ render เป็นช่องวันที่+เลขหนังสือเฉยๆ ตามกลไกเดิม)
+ * ไม่ลบ s9_4_s10_fail ทิ้ง (เก็บไว้เผื่อย้อนนโยบายภายหลัง ตามธรรมเนียมโปรเจกต์ "ไม่ลบทิ้ง") งานเก่าที่เคยบันทึก
+ * "ไม่ผ่าน (รอบ 2)" ไปแล้วก่อนหน้านี้ ไม่ถูกแก้ย้อนหลัง (ประวัติ/ผลเดิมยังอยู่ครบ)
+ */
+function migrateDisableSecondRoundFailOption() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS);
+  var headers = SHEET_HEADERS[SHEET.WORKFLOW_TRANSITIONS];
+  var idCol = headers.indexOf('transition_id') + 1;
+  var activeCol = headers.indexOf('active') + 1;
+  var lastRow = sheet.getLastRow();
+  var ids = sheet.getRange(2, idCol, lastRow - 1, 1).getValues();
+
+  var targets = { s9_4_s10_fail: false };
+  var changed = [];
+  for (var i = 0; i < ids.length; i++) {
+    var tid = String(ids[i][0]);
+    if (!targets.hasOwnProperty(tid)) continue;
+    var rowNum = i + 2;
+    var oldVal = sheet.getRange(rowNum, activeCol).getValue();
+    sheet.getRange(rowNum, activeCol).setValue(targets[tid]);
+    changed.push(tid + ': ' + oldVal + ' -> ' + targets[tid]);
+  }
+  Logger.log('=== เปลี่ยน active ของ transition ===\n' + changed.join('\n'));
+
+  var stuckAtS94 = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS)).filter(function (w) { return w.current_station_key === 's9_4'; });
+  if (stuckAtS94.length) {
+    Logger.log('=== มีงาน ' + stuckAtS94.length + ' รายการอยู่ที่ s9_4 พอดีตอนนี้ — ไม่ถูกแตะ ยังกดบันทึกต่อได้ปกติ ' +
+      '(ตอนนี้จะเหลือแค่ทางเดียวคือ "ผ่าน" ตามนโยบายใหม่) ===');
+    stuckAtS94.forEach(function (w) { Logger.log('  work_id=' + w.work_id + ' tracking_no=' + w.tracking_no); });
+  } else {
+    Logger.log('=== ไม่มีงานค้างอยู่ s9_4 ตอนนี้ ===');
+  }
+}
+
 /** สร้าง+seed ชีต Master Data ใหม่ — ข้ามการ seed ถ้าชีตมีข้อมูลอยู่แล้ว (MasterMedicalDomains/Specialties
  *  เก็บไว้เป็นหลักฐานเดิม ไม่ลบ แต่เลิก seed/อ้างอิงต่อแล้ว 2026-09-15 รอบ 3 — ดูเหตุผลที่ Constants.gs) */
 function migrateAddMasterDataSheets_() {
