@@ -293,7 +293,7 @@ function logStuckAtFirstStationDiagnosisForReportedWork() {
 function logWorkflowTransitionsFromS2AndS3() {
   var ss = getSpreadsheet_();
   var transitions = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS));
-  ['s2', 's3', 's3_1', 's3_2'].forEach(function (fromKey) {
+  ['s2', 's3', 's3_1', 's3_2', 's3_3'].forEach(function (fromKey) {
     Logger.log('--- transitions จาก from_state="' + fromKey + '" ---');
     var rows = transitions.filter(function (t) { return t.from_state === fromKey; });
     if (!rows.length) { Logger.log('  (ไม่มีแถวเลย)'); return; }
@@ -459,6 +459,24 @@ function performSaveAllStepDates_(ss, user, e) {
     var singleResult = performEditStepDate_(ss, user, { parameter: editParam });
     if (singleResult.ok) updatedCount++;
     else errors = errors.concat(singleResult.errors.map(function (msg) { return (historyRow.to_station || historyId) + ': ' + msg; }));
+  });
+
+  // 2026-11-26 — requirement "Step 7 แก้ไขข้อมูลเหมือน Step 3" ข้อ 7/9: revision_due_date_<history_id> (พาเนล
+  // แก้ไขของ Step 7 เท่านั้น — REVISION_DUE_DATE_STATE_KEYS_ gate ไว้ที่ Views.gs แล้ว) เขียนลง Works.revision_due_date
+  // โดยตรงผ่าน performSetRevisionDueDate_ เดิม (ตัวเดียวกับกล่อง "กำหนด/แก้ไขวันครบกำหนดแก้ไข (Admin)" ใน
+  // renderWorkDetailBody_ ใช้อยู่แล้ว — ไม่สร้าง Save Handler ใหม่) ไม่แก้ current_state/ไม่สร้าง transition ใหม่
+  // ตรงตามข้อ 7 "ประเภท A แก้ไขรายละเอียด" ข้ามถ้าค่าไม่เปลี่ยน (กันเขียน AuditLog เปล่า เหมือน action_date/book_no)
+  Object.keys(p).forEach(function (key) {
+    var md = key.match(/^revision_due_date_(.+)$/);
+    if (!md) return;
+    var historyIdD = md[1];
+    if (!historyById[historyIdD]) return; // ไม่ใช่ประวัติของงานนี้จริง — ข้ามเงียบๆ
+    var rawDue = String(p[key] || '').trim();
+    if (!rawDue) return; // ไม่บังคับแก้ — ไม่พิมพ์อะไรมาก็ไม่แตะ (กันเคลียร์ค่าโดยไม่ตั้งใจ)
+    if (rawDue === formatDateYYYYMMDD_(work.revision_due_date)) return; // ไม่เปลี่ยน
+    var dueResult = performSetRevisionDueDate_(ss, user, { parameter: { work_id: workId, revision_due_date: rawDue } });
+    if (dueResult.ok) updatedCount++;
+    else errors = errors.concat(dueResult.errors.map(function (msg) { return 'วันครบกำหนดแก้ไข: ' + msg; }));
   });
 
   // ขั้นตอนปัจจุบัน (ทางเดียว ไม่แตกสาย, รวม Step 4-6 ที่ใช้ Checkbox ตั้งค่า transition_date เองฝั่ง client เป็น

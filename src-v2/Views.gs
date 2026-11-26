@@ -1865,6 +1865,15 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           (usesBookNo ? '<div class="field"><label>เลขหนังสือ</label>' +
             '<input type="text" class="input swfg-input" form="swfg-form" name="book_no_' + escapeHtml_(rep.historyId) + '"' +
             ' value="' + escapeHtml_(rep.bookNo || '') + '" data-original="' + escapeHtml_(rep.bookNo || '') + '"' + (canEditThis ? '' : ' disabled') + '></div>' : '') +
+          // 2026-11-26 — requirement "Step 7 แก้ไขข้อมูลเหมือน Step 3" ข้อ 7 ประเภท A (แก้รายละเอียด ไม่เปลี่ยน
+          // current_state): เพิ่มช่องวันที่ครบกำหนดแก้ไขในพาเนลแก้ไขเดียวกัน เฉพาะ step ที่ resolve แล้วเป็น
+          // s7_2/s7_3 จริง (REVISION_DUE_DATE_STATE_KEYS_ เดิม — ไม่สร้างเงื่อนไขใหม่) ผูกกับ work.revision_due_date
+          // ตรงๆ (ค่าเดียวที่ Owner View ใช้แสดง "ครบกำหนดแก้ไข" — แก้ที่นี่แล้ว Owner View เห็นค่าล่าสุดทันทีตามข้อ
+          // 17 โดยไม่ต้องแก้ Owner View เลย) บันทึกผ่าน performSetRevisionDueDate_ เดิม (performSaveAllStepDates_,
+          // Actions.gs) ไม่สร้าง Save Handler ใหม่
+          (REVISION_DUE_DATE_STATE_KEYS_[rep.stationKey] ? '<div class="field"><label>วันที่ครบกำหนดการแก้ไข</label>' +
+            '<input type="date" class="input swfg-input" form="swfg-form" name="revision_due_date_' + escapeHtml_(rep.historyId) + '"' +
+            ' value="' + escapeHtml_(formatDateYYYYMMDD_(work.revision_due_date)) + '" data-original="' + escapeHtml_(formatDateYYYYMMDD_(work.revision_due_date)) + '"' + (canEditThis ? '' : ' disabled') + '></div>' : '') +
           '</div>';
         // 2026-11-26 — B9 "ข้อมูลเดิมที่เลขหนังสือว่าง ให้แสดง 'ยังไม่ได้บันทึกเลขหนังสือ' ห้ามสร้างเลขหนังสือขึ้นเอง"
         bookNoCellHtml = usesBookNo
