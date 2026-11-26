@@ -305,6 +305,17 @@ function doPost(e) {
       editResult.ok ? 'อัปเดตข้อมูลเรียบร้อย' : '');
   }
 
+  if (formAction === 'revise_inspection_result') {
+    // 2026-11-26 — แก้ไขผลตรวจสอบเอกสาร Step 2 ย้อนหลัง (performReviseInspectionResult_, Actions.gs — ตรวจสิทธิ์/
+    // safety gate ในนั้นแล้ว) รองรับทั้ง return_to=detail/register_success เหมือน state_transition/
+    // save_all_step_dates (ฟอร์มนี้ใช้ได้ทั้ง Staff Workflow/Detail/Register Success ตาม PART D "Shared Component")
+    var reviseResult = performReviseInspectionResult_(ss, user, e);
+    var revisePrev = reviseResult.ok ? {} : Object.assign({}, e.parameter, { wtbl_action: 'revise_inspection_result' });
+    var reviseAfterActionFn = e.parameter.return_to === 'register_success' ? renderRegisterSuccessAfterAction_ : renderStaffDetailAfterAction_;
+    return reviseAfterActionFn(ss, user, baseUrl, e.parameter.work_id, reviseResult.ok ? [] : (reviseResult.errors || []), revisePrev,
+      (reviseResult.ok && reviseResult.resultLabel) ? ('บันทึกผลตรวจสอบเอกสารใหม่เรียบร้อย: ' + reviseResult.resultLabel) : '');
+  }
+
   if (formAction === 'save_all_step_dates') {
     // 2026-11-04 — ปุ่ม "✓ อัปเดตข้อมูล" เดียว (renderStaffWorkflowGrid_, Views.gs — performSaveAllStepDates_,
     // Actions.gs วนเรียก performEditStepDate_/performStateTransition_ เดิมทีละรายการ ไม่สร้าง logic ใหม่ซ้ำ)

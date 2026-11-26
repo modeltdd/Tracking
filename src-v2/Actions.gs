@@ -160,6 +160,78 @@ function performStateTransition_(ss, user, e) {
 }
 
 /**
+ * 2026-11-26 — requirement "ปรับ Workflow ขั้นตอนที่ 2 และ 3" PART A1/A3/A4: แก้ไขผลการตรวจสอบเอกสารของ Step 2
+ * ย้อนหลัง (ครบถ้วน <-> ไม่ครบถ้วน) แยกจาก performStateTransition_ โดยตั้งใจ — ฟังก์ชันนั้นมี invariant
+ * "transition.from_state ต้องตรงกับ work.current_station_key" ฝังอยู่ (computeEligibleTransitions_) ซึ่งไม่จริง
+ * อีกต่อไปกรณีนี้ (ตัดสินที่ s2 ไปแล้ว current_station_key ขยับไป s3_1/s3_2 ทันที) — เขียนฟังก์ชันแยกชื่อชัดเจนแทน
+ * การขยาย/ทำลาย invariant เดิมของฟังก์ชันหลัก (ไม่กระทบ Transition Rule เดิมเลยตามที่ระบุห้าม)
+ *
+ * Safety gate (ข้อ A4 "ต้องผ่านการตรวจสอบผลกระทบต่อ Workflow ก่อน ห้าม Reset/ทำข้อมูลขั้นตอนถัดไปสูญหาย"):
+ * อนุญาตเฉพาะตอน current_station_key ยังเป็น s3_1/s3_2 ตรงๆ เท่านั้น (ยังไม่มีการบันทึกข้อมูล Step 3 เอง — ปลอดภัย
+ * 100%) ถ้า Workflow เดินต่อไปไกลกว่านี้แล้ว (s4 ขึ้นไป) ปฏิเสธทันที — Views.gs เองก็ไม่แสดงปุ่มนี้ให้กดอยู่แล้วใน
+ * กรณีนั้น แต่ตรวจซ้ำฝั่ง server เสมอ (ห้ามเชื่อ client) ไม่พยายาม "ย้อน Workflow ที่ไปไกลแล้ว" แบบที่ผู้ใช้เองก็
+ * ระบุว่ายังไม่ต้องการให้ทำในรอบนี้ (เทียบเคียง Step 7 "ประเภท B" ที่งดไว้ก่อนหน้า)
+ *
+ * Append-only เสมอ (ข้อ A4 "ห้ามเขียนผลล่าสุดทับประวัติเดิม") — เขียน StatusHistory แถวใหม่ from_station='s2'
+ * เพิ่มอีกแถว ไม่แก้ไข/ลบแถวเดิมเลยสักแถว ให้ buildInspectionHistoryEvents_ (Views.gs) เห็นเป็นรอบตรวจสอบใหม่
+ * ตามจริง (รอบที่ 3, 4, ... ต่อไปเรื่อยๆ ถ้าแก้ซ้ำ)
+ */
+function performReviseInspectionResult_(ss, user, e) {
+  var p = (e && e.parameter) || {};
+  var workId = String(p.work_id || '').trim();
+  var newToState = String(p.new_to_state || '').trim();
+  var note = String(p.note || '').trim();
+
+  var work = findWorkById_(ss, workId);
+  if (!work) return { ok: false, errors: ['ไม่พบงานที่ระบุ'] };
+
+  if (work.current_station_key !== 's3_1' && work.current_station_key !== 's3_2') {
+    return { ok: false, errors: ['ไม่สามารถแก้ไขผลตรวจสอบเอกสารย้อนหลังได้ — ขั้นตอนถัดไปดำเนินการไปแล้ว'], work: work };
+  }
+
+  var stationsMap = getStationsMap_(ss);
+  var s2Station = stationsMap['s2'];
+  var isAdmin = user.role === 'Admin';
+  var isResponsible = s2Station && user.organization === resolveResponsibleOrg_(s2Station, work);
+  if (!isAdmin && !isResponsible) {
+    return { ok: false, errors: ['ไม่มีสิทธิ์แก้ไขผลตรวจสอบเอกสาร'], work: work };
+  }
+
+  var transition = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS))
+    .filter(function (t) { return t.active && t.from_state === 's2' && t.to_state === newToState; })[0];
+  if (!transition) return { ok: false, errors: ['ไม่พบตัวเลือกผลการตรวจสอบที่ระบุ'], work: work };
+
+  if (transition.to_state === work.current_station_key) {
+    return { ok: true, work_id: work.work_id, resultLabel: transition.button_label, errors: [] }; // ผลเดิม ไม่ต้องทำอะไร
+  }
+  if (transition.requires_note && !note) {
+    return { ok: false, errors: ['กรุณาระบุหมายเหตุ'], work: work };
+  }
+
+  var newState = stationsMap[transition.to_state];
+  if (!newState) return { ok: false, errors: ['ไม่พบ state ปลายทาง (' + transition.to_state + ')'], work: work };
+
+  var nowTs = now_();
+  var newOwnerOrg = resolveResponsibleOrg_(newState, work);
+  updateWorkRow_(ss, work.work_id, {
+    current_station_key: newState.station_key, current_status_public: newState.public_status,
+    handoff_pending: false, current_owner_org: newOwnerOrg,
+    current_handler_name: user.display_name || user.user_email, next_step_text: newState.public_hint || '',
+  });
+
+  appendRowByHeader_(ss.getSheetByName(SHEET.STATUS_HISTORY), SHEET_HEADERS[SHEET.STATUS_HISTORY], {
+    history_id: Utilities.getUuid(), work_id: work.work_id, tracking_no: work.tracking_no, action: 'transition',
+    from_station: 's2', to_station: newState.station_key,
+    from_org: work.current_owner_org, to_org: newOwnerOrg,
+    action_by: user.user_email, action_by_org: user.organization, action_date: nowTs,
+    note: transition.button_label + (note ? ' — ' + note : ''),
+    revision_reasons: '', revision_due_date: '', attachment_url: '', created_at: nowTs, book_no: '',
+  });
+
+  return { ok: true, work_id: work.work_id, resultLabel: transition.button_label, errors: [] };
+}
+
+/**
  * Diagnostic (2026-10-21, ข้อแก้ไขผู้บริหาร ข้อ 3 — ตรวจ data flow จริง ไม่เดา) — log เฉพาะ 4 ค่าที่ผู้ใช้ขอ
  * ของงาน 1 รายการ ตาม tracking_no: registration_no/current_state/result/revision_due_date รันจาก Editor
  * โดยตรง (ไม่มี _ ต่อท้ายชื่อฟังก์ชัน — ขึ้นใน dropdown "เรียกใช้ฟังก์ชัน" ได้เลย) ไม่ระบุ tracking_no จะใช้

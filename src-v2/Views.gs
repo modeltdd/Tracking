@@ -1905,6 +1905,36 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       if ((rep.stationKey === 's7_2' || rep.stationKey === 's7_3') && work.revision_due_date) {
         resultCellHtml += '<div class="swft-result-due">ครบกำหนดแก้ไข: ' + escapeHtml_(formatDateDDMMYYYYBuddhist_(work.revision_due_date)) + '</div>';
       }
+      // 2026-11-26 — requirement 26/11/2569 PART A1/A3/A4: ย้ายปุ่ม "แก้ไข" มาไว้ที่ Step 2 (ใกล้ผลตรวจสอบ ใน
+      // คอลัมน์ "ผลการเลือก / รายละเอียด" ตามที่ระบุ) แทนที่ Step 3 เดิม — เปิดฟอร์มเลือกผลใหม่ (ครบถ้วน/ไม่ครบถ้วน
+      // + หมายเหตุ) reuse ปุ่ม/CSS .swft-inline-edit-btn เดียวกับที่ Step 3/7 ใช้อยู่แล้ว (ไม่สร้าง component ใหม่)
+      // Safety gate (ข้อ A4 "ต้องผ่านการตรวจสอบผลกระทบต่อ Workflow ก่อน"): อนุญาตแก้ไขย้อนหลังเฉพาะตอน
+      // current_station_key ยังเป็น s3_1/s3_2 ตรงๆ เท่านั้น (ยังไม่มีข้อมูล Step 3 ของตัวเองถูกบันทึกเลย — ปลอดภัย
+      // 100% ไม่กระทบอะไร) ถ้าเดินเลยไปแล้ว (s4 เป็นต้นไป) ไม่แสดงปุ่มนี้เลย (เขียนกลไกรองรับกรณีทั่วไปทุกจุดที่
+      // Workflow ไปไกลแล้วยังไม่ปลอดภัยพอ — เหมือนที่งดไว้ที่ Step 7 "ประเภท B" ก่อนหน้านี้)
+      if (n === 2) {
+        var s2StationDef = stationsMap['s2'];
+        var canEditInspection = s2StationDef && (isAdmin || user.organization === resolveResponsibleOrg_(s2StationDef, work));
+        var inspectionSafeToEdit = work.current_station_key === 's3_1' || work.current_station_key === 's3_2';
+        if (canEditInspection && inspectionSafeToEdit) {
+          var inspectEditPanelId = 'swft-inspect-edit-panel';
+          resultCellHtml += ' <button type="button" class="btn-outline swft-inline-edit-btn" data-wf-toggle="' + inspectEditPanelId + '">แก้ไข</button>' +
+            '<div class="wf-confirm wtbl-panel swft-inline-edit-panel" id="' + inspectEditPanelId + '">' +
+            '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form" style="border:none;padding:0;margin:0">' +
+            '<input type="hidden" name="form_action" value="revise_inspection_result">' +
+            '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
+            '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
+            '<div class="swft-branch-group" role="radiogroup" aria-label="แก้ไขผลการตรวจสอบเอกสาร">' +
+            '<label class="swft-branch-option"><input type="radio" name="new_to_state" value="s3_1"' + (rep.stationKey === 's3_1' ? ' checked' : '') + '><span>ครบถ้วน &rarr; ส่งเลขา</span></label>' +
+            '<label class="swft-branch-option"><input type="radio" name="new_to_state" value="s3_2"' + (rep.stationKey === 's3_2' ? ' checked' : '') + '><span>ไม่ครบถ้วน &rarr; ส่งคืนหน่วยงาน</span></label>' +
+            '</div>' +
+            '<div class="field"><label>หมายเหตุ (ถ้ามี)</label><textarea class="input" name="note" rows="2"></textarea></div>' +
+            '<div class="swft-inline-edit-actions">' +
+            '<button type="button" class="btn-outline wtbl-panel-cancel">ยกเลิก</button> ' +
+            '<button class="btn-primary" type="submit" data-loading-text="กำลังบันทึก...">บันทึก</button>' +
+            '</div></form></div>';
+        }
+      }
     }
 
     // 2026-11-19 — requirement "มาตรฐานตารางขั้นตอน" PART A/C: ชนิด field ของคอลัมน์ "วันที่ดำเนินการ"/"เลขหนังสือ"
@@ -1961,10 +1991,15 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         // SWFT_DIRTY_SCRIPT_/performEditStepDate_/AuditLog ใดๆ เลย (querySelectorAll เจอ input แม้ถูกซ่อนด้วย CSS)
         var editPanelId = 'swft-editpanel-' + rep.historyId;
         var dateDisplayText = isoVal ? formatDateDDMMYYYYBuddhist_(rep.enteredAt) : '—';
-        var editToggleHtml = canEditThis
+        // 2026-11-26 — requirement 26/11/2569 PART B3/B5: Step 3 เท่านั้นที่ไม่แสดงปุ่ม "แก้ไข" อีกต่อไป (ย้ายไป
+        // Step 2 แทนตาม PART A1) ไม่ได้ลบ performEditStepDate_/กลไกแก้ไขทิ้ง (PART F "ห้ามลบ Backend Edit
+        // Function") แค่ไม่ render ปุ่ม+พาเนลของ Step 3 โดยเฉพาะ (n===3) ขั้นตอนอื่น (7/8/9/10) ที่ใช้ branch
+        // เดียวกันนี้ไม่ถูกกระทบ ยังมีปุ่มแก้ไขตามเดิมทุกประการ
+        var showInlineEdit = n !== 3;
+        var editToggleHtml = (showInlineEdit && canEditThis)
           ? ' <button type="button" class="btn-outline swft-inline-edit-btn" data-wf-toggle="' + escapeHtml_(editPanelId) + '">แก้ไข</button>'
           : '';
-        dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + editToggleHtml +
+        var inlineEditPanelHtml = !showInlineEdit ? '' : ('' +
           '<div class="wf-confirm wtbl-panel swft-inline-edit-panel" id="' + escapeHtml_(editPanelId) + '">' +
           '<div class="field"><label>วันที่ดำเนินการ</label>' +
           '<input type="date" class="input swfg-input" form="swfg-form" name="action_date_' + escapeHtml_(rep.historyId) + '"' +
@@ -1981,7 +2016,8 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           (REVISION_DUE_DATE_STATE_KEYS_[rep.stationKey] ? '<div class="field"><label>วันที่ครบกำหนดการแก้ไข</label>' +
             '<input type="date" class="input swfg-input" form="swfg-form" name="revision_due_date_' + escapeHtml_(rep.historyId) + '"' +
             ' value="' + escapeHtml_(formatDateYYYYMMDD_(work.revision_due_date)) + '" data-original="' + escapeHtml_(formatDateYYYYMMDD_(work.revision_due_date)) + '"' + (canEditThis ? '' : ' disabled') + '></div>' : '') +
-          '</div>';
+          '</div>');
+        dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + editToggleHtml + inlineEditPanelHtml;
         // 2026-11-26 — B9 "ข้อมูลเดิมที่เลขหนังสือว่าง ให้แสดง 'ยังไม่ได้บันทึกเลขหนังสือ' ห้ามสร้างเลขหนังสือขึ้นเอง"
         bookNoCellHtml = usesBookNo
           ? '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>'
@@ -5301,6 +5337,7 @@ PUBLIC_CSS_ += '' +
   // .wf-confirm เดิมให้ background/border/padding/display:none อยู่แล้ว)
   '.swft-inline-edit-btn{font-size:.68rem;padding:3px 10px;height:auto;vertical-align:middle;margin-left:6px;}' +
   '.swft-inline-edit-panel{text-align:left;}' +
+  '.swft-inline-edit-actions{display:flex;gap:8px;margin-top:4px;}' +
   // 2026-11-26 — PART A6/A8/A17/D: Timeline "ประวัติการตรวจสอบเอกสาร" ของ Step 2 (แถว <tr> แทรกใต้แถวหลัก,
   // colspan เต็ม) สีตามที่ระบุ: พื้นหลัง #f5f9f7 ขอบ #cfe3d7 ครบถ้วน=เขียว #1f8a4c/ไม่ครบถ้วน=แดง #b23a3a
   // ระยะเวลา=Navy ตัวหนังสือ 12-14px
