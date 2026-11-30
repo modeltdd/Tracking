@@ -3801,6 +3801,13 @@ function regsuccessRoFieldHtml_(label, value) {
   return '<div class="field"><label>' + escapeHtml_(label) + '</label><div class="ro-value">' + escapeHtml_(value || '-') + '</div></div>';
 }
 
+/** 1 chip read-only สำหรับ "ข้อมูลบุคคล" ของการ์ด Success/Detail/Workflow (requirement "ปรับ Layout ข้อมูลบุคคล"
+ *  2026-11-30) — กว้างตามเนื้อหาจริง ไม่บังคับเท่ากัน ต่างจาก regsuccessRoFieldHtml_ (.field/.ro-value เดิม ยังใช้
+ *  กับส่วนหนังสือนำส่ง/ผลงาน/หน่วยงานเหมือนเดิม ไม่แตะ) */
+function regsuccessChipHtml_(label, value) {
+  return '<div class="swsd-chip"><div class="swsd-chip-label">' + escapeHtml_(label) + '</div><div class="swsd-chip-value">' + escapeHtml_(value || '-') + '</div></div>';
+}
+
 /** ชื่อ+ตำแหน่ง+หน่วยงาน 1 คน (สเปคข้อ 14) — reuse .pub-owner-member-name/.pub-owner-member-meta เดิม (Staff
  *  Detail roster) "ยังไม่ได้กำหนด" ถ้าไม่มีข้อมูล ห้าม null/undefined/"-" (สเปคข้อ 17 ของ requirement ก่อนหน้า) */
 function regsuccessPersonHtml_(p) {
@@ -3869,20 +3876,21 @@ function renderWorkSavedDataCard_(ss, work) {
   var regNoBadgeHtml = work.tracking_no
     ? '<span class="swsd-regno-badge">เลขทะเบียน ' + escapeHtml_(work.tracking_no) + '</span>'
     : '';
+  // 2026-11-30 — requirement "ปรับ Layout ข้อมูลบุคคลตามหลัก UX/UI": เลิก field-row-name/field-row-position เดิม
+  // (กล่องกว้างเท่ากันบังคับ) เฉพาะส่วนนี้ ใช้ chip ใหม่ (.swsd-chip*) กว้างตามเนื้อหาจริงแทน — ชื่อ-นามสกุล รวม
+  // คำนำหน้า+ชื่อ+นามสกุล เป็นกล่องเดียว (รวมแค่การแสดงผล ไม่รวม field จริงในฐานข้อมูล) แถว 2 = ตำแหน่ง/ด้าน-สาขา/
+  // เลขตำแหน่งเดิม ตัดเบอร์โทรออกจากส่วนนี้ทั้งหมด (ซ้ำกับเบอร์โทรใน "ข้อมูลหน่วยงาน" ด้านล่างอยู่แล้ว)
+  var fullNameParts = [work.title_name, work.first_name, work.last_name].filter(function (v) { return v; });
+  var fullNameText = fullNameParts.length ? fullNameParts.join(' ') : '-';
   var personalInfoHtml = '' +
     '<div class="reg-section"><div class="reg-section-title">ข้อมูลบุคคล' + regNoBadgeHtml + '</div>' +
-    '<div class="field-row field-row-name">' +
-    regsuccessRoFieldHtml_('คำนำหน้าชื่อ', work.title_name) +
-    regsuccessRoFieldHtml_('ชื่อ', work.first_name) +
-    regsuccessRoFieldHtml_('นามสกุล', work.last_name) +
+    '<div class="swsd-chip-row">' +
+    '<div class="swsd-chip"><div class="swsd-chip-label">ชื่อ-นามสกุล</div><div class="swsd-chip-value swsd-chip-value-name">' + escapeHtml_(fullNameText) + '</div></div>' +
     '</div>' +
-    '<div class="field-row field-row-position">' +
-    regsuccessRoFieldHtml_('ตำแหน่ง', work.position) +
-    regsuccessRoFieldHtml_('ด้าน/สาขา', work.specialty) +
-    regsuccessRoFieldHtml_('เลขตำแหน่งเดิม', work.position_no) +
-    '</div>' +
-    '<div class="field-row">' +
-    regsuccessRoFieldHtml_('เบอร์โทรติดต่อ', work.phone) +
+    '<div class="swsd-chip-row">' +
+    regsuccessChipHtml_('ตำแหน่ง', work.position) +
+    regsuccessChipHtml_('ด้าน/สาขา', work.specialty) +
+    regsuccessChipHtml_('เลขตำแหน่งเดิม', work.position_no) +
     '</div>' +
     '</div>';
 
@@ -4555,6 +4563,16 @@ var STAFF_CSS_ = '' +
   // ข้อความหัวข้อเดิมในบรรทัดเดียวกันโดยไม่ต้องแก้ .reg-section-title ที่ใช้ร่วมกับหัวข้ออื่น/ฟอร์ม Register)
   '.swsd-regno-badge{display:inline-block;margin-left:12px;font-family:"Sarabun",sans-serif;font-size:16px;' +
   'font-weight:700;background:#e1f2e6;color:#196b43;border-radius:6px;padding:4px 12px;vertical-align:middle;}' +
+  // 2026-11-30 — requirement "ปรับ Layout ข้อมูลบุคคลตามหลัก UX/UI" ข้อ 1-4: chip กว้างตามเนื้อหาจริง (inline-flex,
+  // ไม่ใช้ grid/1fr เท่ากัน), align-items:stretch ให้กล่องแถวเดียวกันสูงเท่ากันอัตโนมัติ, ชิดซ้าย (ไม่มี
+  // justify-content ยืด), gap 16px ระหว่างกล่อง/12px ระหว่างแถว, padding 8px 12px, radius 6px, bg #eff3f4 สี
+  // #1f3b54 — เฉพาะส่วน "ข้อมูลบุคคล" (ไม่แตะ .field/.ro-value เดิมที่หนังสือนำส่ง/ผลงาน/หน่วยงานยังใช้อยู่)
+  '.swsd-chip-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:16px;margin-top:12px;}' +
+  '.swsd-chip{display:inline-flex;flex-direction:column;justify-content:center;flex:0 0 auto;max-width:100%;' +
+  'background:#eff3f4;color:#1f3b54;border-radius:6px;padding:8px 12px;box-sizing:border-box;}' +
+  '.swsd-chip-label{font-size:12px;color:#1f3b54;opacity:.72;margin-bottom:2px;}' +
+  '.swsd-chip-value{font-size:14px;color:#1f3b54;word-wrap:break-word;overflow-wrap:break-word;}' +
+  '.swsd-chip-value-name{font-size:16px;font-weight:700;}' +
   // 2026-11-18 — Success Page รอบ 2: กล่อง value อ่านอย่างเดียว (ไม่มี dropdown arrow/focus/date picker — สเปคข้อ 5)
   // reuse ขนาด/font เดียวกับ .input เดิมเป๊ะ แค่พื้นหลังอ่อนกว่า+ไม่มีเส้นขอบเด่น ให้รู้ว่า "บันทึกแล้ว" ไม่ใช่กรอกได้
   '.ro-value{font-family:inherit;font-size:.92rem;padding:9px 10px;border:1px solid transparent;border-radius:8px;background:#f2f6f7;color:var(--text);min-height:1.3em;word-wrap:break-word;}' +
