@@ -3818,10 +3818,13 @@ function regsuccessRoleListHtml_(list) {
 /** กล่อง "ผู้รับผิดชอบ" ครบ 4 role (สเปคข้อ 6/8/9/12/13) — reuse .reg-responsible-box/.reg-resp-cols เดิมจากฟอร์ม
  *  ลงทะเบียนเป๊ะ (4 ช่อง wrap เป็น 2x2 desktop, 1 column มือถือ อัตโนมัติจาก CSS เดิม ไม่ต้องเขียนใหม่) */
 function regsuccessResponsibleBoxHtml_(roster) {
+  // 2026-11-30 — requirement ล่าสุดข้อ 2/3: เปลี่ยนหัวข้อ "ผู้รับผิดชอบ" -> "คณะกรรมการประเมิน" (เฉพาะกล่องนี้ใน
+  // การ์ด Success/Detail — ไม่แตะฟอร์ม Register ก่อนบันทึกซึ่งใช้ title เดิม) + ช่องแสดงข้อมูลใช้คลาส
+  // .reg-resp-cols-fit ใหม่ (กว้างเท่าขนาดข้อมูลจริง ไม่บังคับ 1fr เท่ากันทุกช่อง, ดู CSS)
   return '' +
     '<div class="reg-responsible-box">' +
-    '<div class="reg-section-title">ผู้รับผิดชอบ</div>' +
-    '<div class="reg-resp-cols">' +
+    '<div class="reg-section-title">คณะกรรมการประเมิน</div>' +
+    '<div class="reg-resp-cols-fit">' +
     '<div class="reg-resp-col"><div class="reg-resp-label">ประธานกรรมการ</div>' + regsuccessRoleStackHtml_(roster.CHAIRMAN) + '</div>' +
     '<div class="reg-resp-col"><div class="reg-resp-label">เลขานุการ</div>' + regsuccessRoleStackHtml_(roster.SECRETARY) + '</div>' +
     '<div class="reg-resp-col"><div class="reg-resp-label">กรรมการ</div>' + regsuccessRoleListHtml_(roster.MEMBER) + '</div>' +
@@ -3920,10 +3923,10 @@ function renderWorkSavedDataCard_(ss, work) {
     '</div>' +
     '</div>';
 
-  // ข้อ 14/20 — ทั้งหมดอยู่ใน card เดียว "ข้อมูลที่บันทึกแล้ว" ไม่ accordion เห็นทั้งหมดในครั้งเดียว
+  // ข้อ 14/20 — ทั้งหมดอยู่ใน card เดียว ไม่ accordion เห็นทั้งหมดในครั้งเดียว
+  // 2026-11-30 — requirement ล่าสุดข้อ 1: ลบ heading "ข้อมูลที่บันทึกแล้ว" ออก (การ์ดเริ่มที่ "ข้อมูลบุคคล" ทันที)
   return '' +
     '<div class="detail-card">' +
-    '<div class="reg-section-title" style="font-size:1.05rem;margin-bottom:10px">ข้อมูลที่บันทึกแล้ว</div>' +
     personalInfoHtml + responsibleBoxHtml + forwardingInfoHtml + workInfoHtml + orgInfoHtml +
     '</div>';
 }
@@ -4572,6 +4575,12 @@ var STAFF_CSS_ = '' +
   // คอลัมน์ถ้าข้อความล้น) ชื่อยาว wrap ได้ปกติด้วย word-wrap ที่ .reg-resp-value อยู่แล้ว
   '.reg-resp-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:10px;}' +
   '@media (max-width:768px){.reg-resp-cols{grid-template-columns:1fr;gap:10px;}}' +
+  // 2026-11-30 — requirement ข้อ 3: กล่อง "คณะกรรมการประเมิน" (Success/Detail เท่านั้น) แต่ละช่องเป็นการ์ดย่อย
+  // กว้างเท่าเนื้อหาจริง (flex + fit-content) ไม่บังคับ 1fr เท่ากันเหมือน .reg-resp-cols เดิม ขึ้นบรรทัดใหม่เอง
+  // เมื่อเนื้อหารวมล้นแถว, มือถือ stack เต็มความกว้างกันข้อความอัดแน่น
+  '.reg-resp-cols-fit{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;}' +
+  '.reg-resp-cols-fit .reg-resp-col{flex:0 1 auto;min-width:150px;max-width:100%;background:#fff;border:1px solid var(--border);border-radius:8px;padding:10px 14px;box-sizing:border-box;}' +
+  '@media (max-width:768px){.reg-resp-cols-fit .reg-resp-col{flex:1 1 100%;}}' +
   '.reg-resp-label{font-size:.72rem;color:var(--muted);margin-bottom:2px;}' +
   // ชื่อบุคคลเด่นกว่า label เล็กน้อยตามที่ระบุ (ข้อ 12) — reuse ขนาด/สี navy แบบเดียวกับ .owner-summary-value เดิม
   '.reg-resp-value{font-size:.95rem;font-weight:700;color:var(--navy);line-height:1.35;word-wrap:break-word;}' +

@@ -377,6 +377,188 @@ function logWorkflowTransitionsFromS2AndS3() {
 }
 
 /**
+ * 2026-11-26 — ตรวจรายงาน "Step 2 ไม่บันทึกเลขหนังสือ" (หลัง UI Consolidation) — วันที่ขึ้นแต่เลขหนังสือว่าง
+ * จำลองการคำนวณ rep/hubResolutionByFromStation ของ renderStaffWorkflowRowsTable_ (Views.gs) ทีละขั้นตอนเพื่อหา
+ * ว่าหลุดจุดไหนจริง ไม่เดา — อ่านอย่างเดียว ไม่แก้ข้อมูลใดๆ รันจาก Editor โดยตรง แก้ trackingNo ด้านล่างก่อนรัน
+ */
+function logStep2MergedBookNoDiagnosis(trackingNo) {
+  var ss = getSpreadsheet_();
+  var works = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS));
+  var work = works.filter(function (w) { return String(w.tracking_no || '').trim() === String(trackingNo).trim(); })[0];
+  if (!work) { Logger.log('=== ไม่พบงาน tracking_no="' + trackingNo + '" ==='); return; }
+
+  Logger.log('work_id = ' + work.work_id);
+  Logger.log('current_station_key = ' + work.current_station_key);
+
+  var history = readSheetAsObjects_(ss.getSheetByName(SHEET.STATUS_HISTORY)).filter(function (h) { return h.work_id === work.work_id; });
+  Logger.log('--- StatusHistory ทั้งหมดของงานนี้ (' + history.length + ' แถว) ---');
+  history.forEach(function (h) {
+    Logger.log('history_id=' + h.history_id + ' action=' + h.action + ' from=' + h.from_station + ' to=' + h.to_station +
+      ' action_date=' + h.action_date + ' created_at=' + h.created_at + ' book_no=' + JSON.stringify(h.book_no));
+  });
+
+  var doneMap = {};
+  history.forEach(function (h) {
+    if (!h.to_station) return;
+    if (h.action !== 'registered' && h.action !== 'transition' && h.action !== 'reassigned') return;
+    doneMap[h.to_station] = { enteredAt: h.action_date, historyId: h.history_id, createdAt: h.created_at, bookNo: h.book_no };
+  });
+  Logger.log('--- doneMap ของ station ในกลุ่ม step 3 (s3/s3_1/s3_2/s3_3) ---');
+  ['s3', 's3_1', 's3_2', 's3_3'].forEach(function (k) {
+    Logger.log('  doneMap["' + k + '"] = ' + JSON.stringify(doneMap[k] || null));
+  });
+
+  var hubResolutionByFromStation = {};
+  history.forEach(function (h) {
+    if (h.action !== 'transition' || !h.from_station || !h.to_station) return;
+    var prevEntry = hubResolutionByFromStation[h.from_station];
+    if (!prevEntry || new Date(h.created_at).getTime() >= new Date(prevEntry.createdAt).getTime()) {
+      hubResolutionByFromStation[h.from_station] = {
+        toStation: h.to_station, enteredAt: h.action_date, historyId: h.history_id, createdAt: h.created_at, bookNo: h.book_no,
+      };
+    }
+  });
+  Logger.log('--- hubResolutionByFromStation (from_station -> ล่าสุด) ---');
+  ['s2', 's3_1', 's3_2', 's3_3'].forEach(function (k) {
+    Logger.log('  hubResolutionByFromStation["' + k + '"] = ' + JSON.stringify(hubResolutionByFromStation[k] || null));
+  });
+
+  var groupStationKeys = ['s3', 's3_1', 's3_2', 's3_3'];
+  var rep = null;
+  groupStationKeys.forEach(function (k) {
+    var d = doneMap[k];
+    if (d && (!rep || new Date(d.createdAt).getTime() >= new Date(rep.createdAt).getTime())) {
+      rep = { enteredAt: d.enteredAt, historyId: d.historyId, stationKey: k, createdAt: d.createdAt, bookNo: d.bookNo };
+    }
+  });
+  Logger.log('--- rep จำลอง (ก่อน fallback) = ' + JSON.stringify(rep) + ' ---');
+  if (rep && !rep.bookNo) {
+    var fb = hubResolutionByFromStation[rep.stationKey];
+    Logger.log('--- fallback lookup hubResolutionByFromStation["' + rep.stationKey + '"] = ' + JSON.stringify(fb || null) + ' ---');
+    Logger.log((fb && fb.bookNo)
+      ? ('=== fallback ควรทำงาน book_no จริง = ' + fb.bookNo + ' — ถ้าหน้าจอยังไม่ขึ้น แปลว่าโค้ด render มีบั๊กจุดอื่น ===')
+      : '=== fallback หาไม่เจอ/book_no ว่างจริงในชีต — ต้องตรวจ performStateTransition_/Save Payload ว่า book_no ถึง server จริงไหม ===');
+  } else if (rep && rep.bookNo) {
+    Logger.log('=== rep.bookNo มีค่าอยู่แล้วตั้งแต่ scan แรก ไม่ต้อง fallback: ' + rep.bookNo + ' ===');
+  } else {
+    Logger.log('=== ไม่พบ rep เลย (ไม่มี StatusHistory เข้ากลุ่ม step 3 เลย) ===');
+  }
+}
+
+/** แก้เลขทะเบียนตรงนี้ก่อนรัน (กด Run จาก Editor dropdown ตรงฟังก์ชันนี้) */
+function logStep2MergedBookNoDiagnosisRun() {
+  logStep2MergedBookNoDiagnosis('69-274');
+}
+
+/**
+ * 2026-11-26 — requirement "FINAL WORKFLOW — Step 6-9" ตรวจก่อนแก้ (ตามที่ระบุ "ตรวจสอบ Internal Code และ
+ * Sub-state จริงของระบบก่อน Implement") — ต้องรู้ว่า s9_4 (ขั้นตอนสุดท้ายของรอบแก้ไข) มี active transition ย้อน
+ * กลับไป bare s7 (เพื่อให้ตัดสินผลการพิจารณาใหม่ที่ Display Step 6 ได้จริง) อยู่แล้วหรือยัง หรือมีแค่ s9_4->s10
+ * ตรงๆ (เขียน evaluation_result ตรงๆ ไม่ผ่าน hub) — ไม่เดา รันดูชีตจริงก่อน รันจาก Editor โดยตรง ไม่ต้องใส่ parameter
+ */
+/**
+ * 2026-11-26 — requirement "ตรวจสอบ Owner Timeline Mapping" ข้อ 12: ตรวจเลขทะเบียน 69-276 แบบ read-only จริง
+ * เรียกฟังก์ชันจริงที่ระบบใช้ (ownerStepLabelForStationOrder_/resolveOwnerStep_, PublicTrack.gs) ตรงๆ ไม่คำนวณ
+ * ซ้ำเอง เพื่อยืนยันว่า "ขั้นตอนปัจจุบัน"/"Timeline" อ่านจากแหล่งเดียวกันจริงหรือไม่ ไม่แก้ข้อมูลใดๆ ทั้งสิ้น
+ */
+function logOwnerTimelineMappingCheck(trackingNo) {
+  var ss = getSpreadsheet_();
+  var works = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS));
+  var work = works.filter(function (w) { return String(w.tracking_no || '').trim() === String(trackingNo).trim(); })[0];
+  if (!work) { Logger.log('=== ไม่พบงาน tracking_no="' + trackingNo + '" ==='); return; }
+
+  var stationsMap = getStationsMap_(ss);
+  var currentStation = stationsMap[work.current_station_key];
+  Logger.log('work_id = ' + work.work_id);
+  Logger.log('current_station_key = ' + work.current_station_key);
+  Logger.log('current station_order = ' + (currentStation ? currentStation.station_order : '(ไม่พบ station)'));
+  Logger.log('current station_name = ' + (currentStation ? currentStation.station_name : ''));
+  Logger.log('evaluation_result = ' + JSON.stringify(work.evaluation_result));
+  Logger.log('revision_due_date = ' + JSON.stringify(work.revision_due_date));
+  Logger.log('current_status_public = ' + work.current_status_public);
+
+  var ownerStep = resolveOwnerStep_(currentStation ? currentStation.station_order : '0');
+  Logger.log('resolveOwnerStep_(current station_order) = ' + ownerStep);
+  Logger.log('ownerStepLabelForStationOrder_(current station_order) = "' + ownerStepLabelForStationOrder_(currentStation ? currentStation.station_order : '0') + '"');
+
+  var data = buildPublicResultData_(ss, work);
+  var resolvedFirstRound = getResolvedFirstRoundStep_(data.steps);
+  Logger.log('getResolvedFirstRoundStep_ (ผลรอบ 1) = ' + JSON.stringify(resolvedFirstRound));
+
+  var ownerMilestones = buildOwnerRevisionTimeline_(data.steps, stationsMap, work);
+  Logger.log('--- buildOwnerRevisionTimeline_ (8 ขั้นตอนที่ Timeline แสดงจริง) ---');
+  (ownerMilestones || []).forEach(function (m) {
+    Logger.log('  order=' + m.order + ' label=' + JSON.stringify(m.label) + ' state=' + m.state +
+      ' skipped=' + !!m.skipped + ' outcome=' + JSON.stringify(m.outcome || null));
+  });
+
+  var history = getHistoryForWork_(ss, work.work_id);
+  Logger.log('--- StatusHistory ล่าสุด 5 แถว ---');
+  history.slice(-5).forEach(function (h) {
+    Logger.log('  action=' + h.action + ' from=' + h.from_station + ' to=' + h.to_station + ' action_date=' + h.action_date);
+  });
+}
+
+/** กด Run จาก Editor dropdown ตรงฟังก์ชันนี้ได้เลย (เลขทะเบียนที่ผู้ใช้ระบุ) */
+function logOwnerTimelineMappingCheckRun() {
+  logOwnerTimelineMappingCheck('69-276');
+}
+
+/**
+ * 2026-11-26 — ตรวจรายงาน "ขั้นที่ 7 บันทึกวันที่/เลขหนังสือแล้วว่างเหมือนเดิม" (หลังเลือกแก้ไข 2 เดือนที่ขั้น 6)
+ * dump StatusHistory ทั้งหมด + current_station_key จริง เพื่อดูว่าติดอยู่ที่ s7_2 (ยังไม่ confirm ไป s8_1) หรือ
+ * ไปถึง s8_1 แล้วจริงแต่ book_no หาย อ่านอย่างเดียว ไม่แก้ข้อมูล
+ */
+function logStep6to9BookNoDiagnosis(trackingNo) {
+  var ss = getSpreadsheet_();
+  var works = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS));
+  var work = works.filter(function (w) { return String(w.tracking_no || '').trim() === String(trackingNo).trim(); })[0];
+  if (!work) { Logger.log('=== ไม่พบงาน tracking_no="' + trackingNo + '" ==='); return; }
+
+  Logger.log('work_id = ' + work.work_id);
+  Logger.log('current_station_key = ' + work.current_station_key);
+  Logger.log('evaluation_result = ' + JSON.stringify(work.evaluation_result));
+  Logger.log('revision_due_date = ' + JSON.stringify(work.revision_due_date));
+
+  var history = readSheetAsObjects_(ss.getSheetByName(SHEET.STATUS_HISTORY)).filter(function (h) { return h.work_id === work.work_id; });
+  Logger.log('--- StatusHistory ทั้งหมดของงานนี้ (' + history.length + ' แถว) ---');
+  history.forEach(function (h) {
+    Logger.log('history_id=' + h.history_id + ' action=' + h.action + ' from=' + h.from_station + ' to=' + h.to_station +
+      ' action_date=' + h.action_date + ' created_at=' + h.created_at + ' book_no=' + JSON.stringify(h.book_no) +
+      ' revision_due_date=' + JSON.stringify(h.revision_due_date) + ' note=' + JSON.stringify(h.note));
+  });
+
+  var stationsMap = getStationsMap_(ss);
+  var currentStateDef = stationsMap[work.current_station_key];
+  var user = { role: 'Admin', organization: '(diagnostic-admin)' };
+  var eligible = computeEligibleTransitions_(ss, work, currentStateDef, user);
+  Logger.log('eligibleTransitions (สมมติเป็น Admin) จาก current_station_key จริง = ' + eligible.length + ' ตัว');
+  eligible.forEach(function (t) { Logger.log('  -> transition_id=' + t.transition_id + ' to_state=' + t.to_state); });
+}
+
+/** กด Run จาก Editor dropdown ตรงนี้ได้เลย (เลขทะเบียนที่ผู้ใช้ระบุ) */
+function logStep6to9BookNoDiagnosisRun() {
+  logStep6to9BookNoDiagnosis('69-279');
+}
+
+function logWorkflowTransitionsForStep6To9() {
+  var ss = getSpreadsheet_();
+  var transitions = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS));
+  var keys = ['s7', 's7_1', 's7_2', 's7_3', 's7_4', 's8_1', 's8_2', 's8_3', 's8_4', 's8_5', 's8_6',
+    's9_1', 's9_2', 's9_3', 's9_4', 's10'];
+  keys.forEach(function (fromKey) {
+    Logger.log('--- transitions จาก from_state="' + fromKey + '" ---');
+    var rows = transitions.filter(function (t) { return t.from_state === fromKey; });
+    if (!rows.length) { Logger.log('  (ไม่มีแถวเลย)'); return; }
+    rows.forEach(function (t) {
+      Logger.log('  transition_id=' + t.transition_id + ' to_state=' + t.to_state + ' active=' + t.active +
+        ' button_label=' + JSON.stringify(t.button_label) + ' result_value=' + JSON.stringify(t.result_value) +
+        ' requires_note=' + t.requires_note);
+    });
+  });
+}
+
+/**
  * 2026-10-21 ตามข้อแก้ไขผู้บริหาร ข้อ 8 — Admin กำหนด/แก้ไข "วันครบกำหนดแก้ไข" ย้อนหลังให้งานที่ผลรอบ 1 เป็น
  * "แก้ไข 2/6 เดือน" (s7_2/s7_3) อยู่แล้ว แต่ revision_due_date ยังว่าง (เช่น transition เกิดขึ้นก่อนมี feature
  * นี้) ไม่ใช่ state transition ใหม่ — ไม่แตะ current_station_key/current_status_public/evaluation_result เลย
