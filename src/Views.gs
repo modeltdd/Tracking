@@ -3795,48 +3795,52 @@ function regsuccessRow_(iconHtml, label, valueHtmlEscaped, extraValueClass) {
     '</div>';
 }
 
-/** 1 field read-only สำหรับ Success Page (label บน + กล่อง value พื้นอ่อน ไม่มี input/select/focus/arrow จริง) —
- *  reuse .field เดิมเป๊ะ (Register form) แค่เปลี่ยน value เป็น <div class="ro-value"> แทน <input>/<select> (สเปคข้อ 5) */
-function regsuccessRoFieldHtml_(label, value) {
-  return '<div class="field"><label>' + escapeHtml_(label) + '</label><div class="ro-value">' + escapeHtml_(value || '-') + '</div></div>';
+/** 1 field อ่านอย่างเดียวสำหรับการ์ด "ข้อมูลที่บันทึกแล้ว" (renderWorkSavedDataCard_) — Pattern กลางเดียวทุก
+ *  Section (requirement "REDESIGN ข้อมูลที่บันทึกแล้วทั้งหมด" 2026-11-30 ข้อ 9): Label บน + Value กล่องพื้นเทาอ่อน
+ *  กว้างตามเนื้อหาจริง ไม่บังคับเท่ากัน คนละคลาสกับ .field/.ro-value ของฟอร์ม Register กรอกใหม่ (ไม่กระทบกัน) */
+function swsdFieldHtml_(label, value, fieldModifierClass) {
+  return '<div class="swsd-field' + (fieldModifierClass ? ' ' + fieldModifierClass : '') + '">' +
+    '<div class="swsd-label">' + escapeHtml_(label) + '</div>' +
+    '<div class="swsd-value">' + escapeHtml_(value || '-') + '</div>' +
+    '</div>';
 }
 
-/** 1 chip read-only สำหรับ "ข้อมูลบุคคล" ของการ์ด Success/Detail/Workflow (requirement "ปรับ Layout ข้อมูลบุคคล"
- *  2026-11-30) — กว้างตามเนื้อหาจริง ไม่บังคับเท่ากัน ต่างจาก regsuccessRoFieldHtml_ (.field/.ro-value เดิม ยังใช้
- *  กับส่วนหนังสือนำส่ง/ผลงาน/หน่วยงานเหมือนเดิม ไม่แตะ) */
-function regsuccessChipHtml_(label, value) {
-  return '<div class="swsd-chip"><div class="swsd-chip-label">' + escapeHtml_(label) + '</div><div class="swsd-chip-value">' + escapeHtml_(value || '-') + '</div></div>';
+/** 1 Section ของการ์ด (หัวข้อ+เนื้อหา) — เส้นแบ่งบางด้านบนคั่น Section อัตโนมัติ ยกเว้น Section แรก (ข้อ 10) */
+function swsdSectionHtml_(titleHtml, bodyHtml, isFirst) {
+  return '<div class="swsd-section' + (isFirst ? ' swsd-section-first' : '') + '">' +
+    '<div class="swsd-section-title">' + titleHtml + '</div>' +
+    bodyHtml +
+    '</div>';
 }
 
-/** ชื่อ+ตำแหน่ง+หน่วยงาน 1 คน (สเปคข้อ 14) — reuse .pub-owner-member-name/.pub-owner-member-meta เดิม (Staff
- *  Detail roster) "ยังไม่ได้กำหนด" ถ้าไม่มีข้อมูล ห้าม null/undefined/"-" (สเปคข้อ 17 ของ requirement ก่อนหน้า) */
-function regsuccessPersonHtml_(p) {
-  return '<span class="pub-owner-member-name">' + escapeHtml_((p && p.name) || 'ยังไม่ได้กำหนด') + '</span>' +
-    '<span class="pub-owner-member-meta">' + escapeHtml_((p && p.title) || 'ยังไม่ได้กำหนด') + ' &middot; ' + escapeHtml_((p && p.org) || 'ยังไม่ได้กำหนด') + '</span>';
+/** ชื่อ+ตำแหน่ง+หน่วยงาน 1 คนในคณะกรรมการประเมิน — บรรทัด 1 ชื่อตัวหนา, บรรทัด 2 ตำแหน่ง · หน่วยงาน เล็กกว่า (ข้อ 7)
+ *  "ยังไม่ได้กำหนด" ถ้าไม่มีข้อมูล ห้าม null/undefined/"-" (ตามธรรมเนียมเดิม) */
+function swsdPersonHtml_(p) {
+  return '<div class="swsd-person-name">' + escapeHtml_((p && p.name) || 'ยังไม่ได้กำหนด') + '</div>' +
+    '<div class="swsd-person-meta">' + escapeHtml_((p && p.title) || 'ยังไม่ได้กำหนด') + ' &middot; ' + escapeHtml_((p && p.org) || 'ยังไม่ได้กำหนด') + '</div>';
 }
-function regsuccessRoleStackHtml_(list) {
-  if (!list || !list.length) return '<div class="reg-resp-value reg-resp-empty">ยังไม่ได้กำหนด</div>';
-  return '<div class="reg-resp-value">' + list.map(function (p) { return '<div class="reg-resp-person">' + regsuccessPersonHtml_(p) + '</div>'; }).join('') + '</div>';
+
+/** กล่อง 1 Role ในคณะกรรมการประเมิน — กล่องเดียวต่อ Role ไม่แยกกล่องรายคน (ข้อ 7), เลขลำดับเมื่อมีหลายคน ไม่จำกัด
+ *  จำนวน (ข้อ 6), สูงตามเนื้อหาจริงไม่บังคับเท่ากับ Role อื่น (ข้อ 8 — ไม่มี min-height คงที่) */
+function swsdCommitteeRoleHtml_(roleLabel, list) {
+  var bodyHtml;
+  if (!list || !list.length) {
+    bodyHtml = '<div class="swsd-value swsd-committee-empty">ยังไม่ได้กำหนด</div>';
+  } else if (list.length === 1) {
+    bodyHtml = '<div class="swsd-committee-person">' + swsdPersonHtml_(list[0]) + '</div>';
+  } else {
+    bodyHtml = '<ol class="swsd-committee-list">' + list.map(function (p) { return '<li>' + swsdPersonHtml_(p) + '</li>'; }).join('') + '</ol>';
+  }
+  return '<div class="swsd-committee-role"><div class="swsd-label">' + escapeHtml_(roleLabel) + '</div>' + bodyHtml + '</div>';
 }
-function regsuccessRoleListHtml_(list) {
-  if (!list || !list.length) return '<div class="reg-resp-value reg-resp-empty">ยังไม่ได้กำหนด</div>';
-  return '<div class="reg-resp-value"><ol class="reg-resp-list">' + list.map(function (p) { return '<li>' + regsuccessPersonHtml_(p) + '</li>'; }).join('') + '</ol></div>';
-}
-/** กล่อง "ผู้รับผิดชอบ" ครบ 4 role (สเปคข้อ 6/8/9/12/13) — reuse .reg-responsible-box/.reg-resp-cols เดิมจากฟอร์ม
- *  ลงทะเบียนเป๊ะ (4 ช่อง wrap เป็น 2x2 desktop, 1 column มือถือ อัตโนมัติจาก CSS เดิม ไม่ต้องเขียนใหม่) */
-function regsuccessResponsibleBoxHtml_(roster) {
-  // 2026-11-30 — requirement ล่าสุดข้อ 2/3: เปลี่ยนหัวข้อ "ผู้รับผิดชอบ" -> "คณะกรรมการประเมิน" (เฉพาะกล่องนี้ใน
-  // การ์ด Success/Detail — ไม่แตะฟอร์ม Register ก่อนบันทึกซึ่งใช้ title เดิม) + ช่องแสดงข้อมูลใช้คลาส
-  // .reg-resp-cols-fit ใหม่ (กว้างเท่าขนาดข้อมูลจริง ไม่บังคับ 1fr เท่ากันทุกช่อง, ดู CSS)
+
+/** Section "คณะกรรมการประเมิน" — 2 คอลัมน์แบ่งตามหน้าที่ (ข้อ 6): ซ้าย=ประธาน+กรรมการทุกคน, ขวา=เลขา+ผู้ช่วยเลขา
+ *  ทุกคน ข้อมูลจริงจาก WorkCommitteeSnapshot ผ่าน resolveCommitteeRosterForSuccessPage_ (ไม่แก้ที่มาข้อมูล) */
+function swsdCommitteeSectionHtml_(roster) {
   return '' +
-    '<div class="reg-responsible-box">' +
-    '<div class="reg-section-title">คณะกรรมการประเมิน</div>' +
-    '<div class="reg-resp-cols-fit">' +
-    '<div class="reg-resp-col"><div class="reg-resp-label">ประธานกรรมการ</div>' + regsuccessRoleStackHtml_(roster.CHAIRMAN) + '</div>' +
-    '<div class="reg-resp-col"><div class="reg-resp-label">เลขานุการ</div>' + regsuccessRoleStackHtml_(roster.SECRETARY) + '</div>' +
-    '<div class="reg-resp-col"><div class="reg-resp-label">กรรมการ</div>' + regsuccessRoleListHtml_(roster.MEMBER) + '</div>' +
-    '<div class="reg-resp-col"><div class="reg-resp-label">ผู้ช่วยเลขานุการ</div>' + regsuccessRoleListHtml_(roster.ASSISTANT_SECRETARY) + '</div>' +
-    '</div>' +
+    '<div class="swsd-committee-cols">' +
+    '<div class="swsd-committee-col">' + swsdCommitteeRoleHtml_('ประธานกรรมการ', roster.CHAIRMAN) + swsdCommitteeRoleHtml_('กรรมการ', roster.MEMBER) + '</div>' +
+    '<div class="swsd-committee-col">' + swsdCommitteeRoleHtml_('เลขานุการ', roster.SECRETARY) + swsdCommitteeRoleHtml_('ผู้ช่วยเลขานุการ', roster.ASSISTANT_SECRETARY) + '</div>' +
     '</div>';
 }
 
@@ -3865,77 +3869,59 @@ function regsuccessResponsibleBoxHtml_(roster) {
  * Header/Context เท่านั้น")
  */
 function renderWorkSavedDataCard_(ss, work) {
-  // ข้อ 4/5 — "ข้อมูลบุคคล" reuse field-row-name/field-row-position เดิมเป๊ะจากฟอร์ม Register (ข้อ 37 acceptance
-  // test ต้อง visually เหมือนกัน) แค่เปลี่ยน <input>/<select> เป็น <div class="ro-value"> อ่านอย่างเดียว
-  // 2026-11-25 — requirement "เลขทะเบียนต่อท้ายหัวข้อข้อมูลบุคคล" ข้อ 3: registration_no ในระบบนี้คือ
-  // work.tracking_no ตัวเดียวกับที่ทุกหน้า (Owner/Registry/Workflow) ใช้แสดง "เลขทะเบียน" อยู่แล้ว (ไม่มีคอลัมน์
-  // ชื่อ registration_no แยกต่างหากในชีต Works — ตรวจ field จริงแล้วตามที่ขอ) แสดงเป็น string ตรงๆ ไม่แปลงเป็น
-  // Number (ข้อ 3 "ห้ามแปลง registration_no เป็น Number") badge นี้อยู่ใน span inline-block ต่อท้ายข้อความหัวข้อ
-  // เดิมเลย ไม่แก้ .reg-section-title (ใช้ร่วมกับหัวข้ออื่น/ฟอร์ม Register ก่อนบันทึกด้วย — ข้อ 5 "ไม่ต้องแก้หน้า
-  // Register ก่อนบันทึกข้อมูล")
+  // 2026-11-30 — requirement "REDESIGN ข้อมูลที่บันทึกแล้วทั้งหมด": ลำดับ Section ใหม่ (ข้อ 1) ข้อมูลบุคคล ->
+  // ข้อมูลหน่วยงาน -> ข้อมูลหนังสือนำส่ง -> ข้อมูลผลงาน -> คณะกรรมการประเมิน (ย้ายมาล่างสุด) ทุก Section ใช้
+  // Component กลางเดียวกัน (swsdFieldHtml_/swsdSectionHtml_) ไม่มี Section ไหนถูกซ่อน/ทำ Accordion (ข้อ 1)
+  // registration_no = work.tracking_no ตัวเดียวกับทุกหน้า (ไม่แปลงเป็น Number, ไม่แก้หน้า Register กรอกข้อมูลใหม่)
   var regNoBadgeHtml = work.tracking_no
     ? '<span class="swsd-regno-badge">เลขทะเบียน ' + escapeHtml_(work.tracking_no) + '</span>'
     : '';
-  // 2026-11-30 — requirement "ปรับ Layout ข้อมูลบุคคลตามหลัก UX/UI": เลิก field-row-name/field-row-position เดิม
-  // (กล่องกว้างเท่ากันบังคับ) เฉพาะส่วนนี้ ใช้ chip ใหม่ (.swsd-chip*) กว้างตามเนื้อหาจริงแทน — ชื่อ-นามสกุล รวม
-  // คำนำหน้า+ชื่อ+นามสกุล เป็นกล่องเดียว (รวมแค่การแสดงผล ไม่รวม field จริงในฐานข้อมูล) แถว 2 = ตำแหน่ง/ด้าน-สาขา/
-  // เลขตำแหน่งเดิม ตัดเบอร์โทรออกจากส่วนนี้ทั้งหมด (ซ้ำกับเบอร์โทรใน "ข้อมูลหน่วยงาน" ด้านล่างอยู่แล้ว)
+
+  // ข้อ 2 — ชื่อ-นามสกุล รวมคำนำหน้า+ชื่อ+นามสกุลเป็นกล่องเดียว (แสดงผลเท่านั้น ไม่รวม field จริงในฐานข้อมูล) อยู่
+  // แถวเดียวกับตำแหน่ง/ด้าน-สาขา/เลขตำแหน่งเดิมบน desktop เมื่อพื้นที่พอ ไม่มีเบอร์โทร (ซ้ำกับข้อมูลหน่วยงาน)
   var fullNameParts = [work.title_name, work.first_name, work.last_name].filter(function (v) { return v; });
   var fullNameText = fullNameParts.length ? fullNameParts.join(' ') : '-';
-  var personalInfoHtml = '' +
-    '<div class="reg-section"><div class="reg-section-title">ข้อมูลบุคคล' + regNoBadgeHtml + '</div>' +
-    '<div class="swsd-chip-row">' +
-    '<div class="swsd-chip"><div class="swsd-chip-label">ชื่อ-นามสกุล</div><div class="swsd-chip-value swsd-chip-value-name">' + escapeHtml_(fullNameText) + '</div></div>' +
-    '</div>' +
-    '<div class="swsd-chip-row">' +
-    regsuccessChipHtml_('ตำแหน่ง', work.position) +
-    regsuccessChipHtml_('ด้าน/สาขา', work.specialty) +
-    regsuccessChipHtml_('เลขตำแหน่งเดิม', work.position_no) +
-    '</div>' +
+  var personalBodyHtml = '<div class="swsd-row">' +
+    swsdFieldHtml_('ชื่อ-นามสกุล', fullNameText, 'swsd-field-name') +
+    swsdFieldHtml_('ตำแหน่ง', work.position) +
+    swsdFieldHtml_('ด้าน/สาขา', work.specialty) +
+    swsdFieldHtml_('เลขตำแหน่งเดิม', work.position_no) +
     '</div>';
+  var personalInfoHtml = swsdSectionHtml_('ข้อมูลบุคคล' + regNoBadgeHtml, personalBodyHtml, true);
 
-  // ข้อ 6/7 — ผู้รับผิดชอบจาก WorkCommitteeSnapshot (resolveCommitteeRosterForSuccessPage_, CommitteeSetAdmin.gs
-  // — fallback CommitteeRoster+log ให้งานเก่าที่ไม่มี snapshot ตามข้อ 23 เอง ไม่ต้องเช็คซ้ำที่นี่)
-  var committeeResolved = resolveCommitteeRosterForSuccessPage_(ss, work);
-  var responsibleBoxHtml = regsuccessResponsibleBoxHtml_(committeeResolved.roster);
-
-  // ข้อ 16/17 — "ข้อมูลหนังสือนำส่ง" reuse field-row-forwarding เดิม วันที่แสดงเฉพาะวันที่ พ.ศ. (formatDateDDMMYYYYBuddhist_
-  // เดิม — ใช้จุดเดียวกับ revisionDueDateHtml ในหน้า Staff Detail อยู่แล้ว ไม่คำนวณวันที่ใหม่)
-  var forwardingInfoHtml = '' +
-    '<div class="reg-section"><div class="reg-section-title">ข้อมูลหนังสือนำส่ง</div>' +
-    '<div class="field-row field-row-forwarding">' +
-    regsuccessRoFieldHtml_('เลขที่หนังสือนำส่ง', work.forwarding_book_no) +
-    regsuccessRoFieldHtml_('วันที่ส่งหนังสือ', work.forwarding_book_date ? formatDateDDMMYYYYBuddhist_(work.forwarding_book_date) : '') +
-    regsuccessRoFieldHtml_('วันที่ธุรการรับเรื่อง', work.admin_received_date ? formatDateDDMMYYYYBuddhist_(work.admin_received_date) : '') +
-    '</div>' +
-    '</div>';
-
-  // ข้อ 18 — "ข้อมูลผลงาน" เต็มความกว้าง รองรับข้อความยาว (ro-value เดิม wrap ด้วย word-wrap อยู่แล้วจาก .field)
-  var workInfoHtml = '' +
-    '<div class="reg-section"><div class="reg-section-title">ข้อมูลผลงาน</div>' +
-    regsuccessRoFieldHtml_('ชื่อผลงาน', work.work_title) +
-    '</div>';
-
-  // ข้อ 19 — "ข้อมูลหน่วยงาน" reuse field-row-org เดิม (4 คอลัมน์: ประเภท/ชื่อ/จังหวัด/เบอร์โทร) — work.organization_type
-  // ไม่มีจริงใน Works (ไม่เคยถูก persist, เช็คจาก SHEET_HEADERS[SHEET.WORKS] แล้ว — ใช้แค่ตอน validate ตอน submit)
-  // ต้อง derive จาก work.organization_id ย้อนไปหา OrganizationMaster ตรงๆ (findOrganizationMasterById_ เดิม,
-  // Register.gs) งานเก่าก่อนมี organization_id (ยังไม่ผูก master) จะว่าง แสดง "-" ตามปกติ ไม่ครอบคลุมเพิ่ม
+  // ข้อ 3 — ประเภทหน่วยงาน | ชื่อหน่วยงาน (กว้างตามเนื้อหา) | จังหวัด | เบอร์โทรติดต่อ แถวเดียวกัน
+  // work.organization_type ไม่มีจริงใน Works ต้อง derive จาก organization_id ย้อนหา OrganizationMaster (เดิม)
   var orgMasterRow = work.organization_id ? findOrganizationMasterById_(ss, work.organization_id) : null;
-  var orgInfoHtml = '' +
-    '<div class="reg-section"><div class="reg-section-title">ข้อมูลหน่วยงาน</div>' +
-    '<div class="field-row field-row-org">' +
-    regsuccessRoFieldHtml_('ประเภทหน่วยงาน', orgMasterRow ? orgMasterRow.organization_type : '') +
-    regsuccessRoFieldHtml_('ชื่อหน่วยงาน', work.org_from) +
-    regsuccessRoFieldHtml_('จังหวัด', work.province) +
-    regsuccessRoFieldHtml_('เบอร์โทร', work.phone) +
-    '</div>' +
+  var orgBodyHtml = '<div class="swsd-row">' +
+    swsdFieldHtml_('ประเภทหน่วยงาน', orgMasterRow ? orgMasterRow.organization_type : '') +
+    swsdFieldHtml_('ชื่อหน่วยงาน', work.org_from, 'swsd-field-wide') +
+    swsdFieldHtml_('จังหวัด', work.province) +
+    swsdFieldHtml_('เบอร์โทรติดต่อ', work.phone) +
     '</div>';
+  var orgInfoHtml = swsdSectionHtml_('ข้อมูลหน่วยงาน', orgBodyHtml);
 
-  // ข้อ 14/20 — ทั้งหมดอยู่ใน card เดียว ไม่ accordion เห็นทั้งหมดในครั้งเดียว
-  // 2026-11-30 — requirement ล่าสุดข้อ 1: ลบ heading "ข้อมูลที่บันทึกแล้ว" ออก (การ์ดเริ่มที่ "ข้อมูลบุคคล" ทันที)
+  // ข้อ 4 — เลขที่หนังสือนำส่ง | วันที่ส่งหนังสือ | วันที่ธุรการรับเรื่อง แถวเดียวกัน วันที่แสดงเฉพาะวันที่ พ.ศ.
+  // ไม่มีเวลา (formatDateDDMMYYYYBuddhist_ เดิม ไม่คำนวณวันที่ใหม่)
+  var forwardingBodyHtml = '<div class="swsd-row">' +
+    swsdFieldHtml_('เลขที่หนังสือนำส่ง', work.forwarding_book_no) +
+    swsdFieldHtml_('วันที่ส่งหนังสือ', work.forwarding_book_date ? formatDateDDMMYYYYBuddhist_(work.forwarding_book_date) : '') +
+    swsdFieldHtml_('วันที่ธุรการรับเรื่อง', work.admin_received_date ? formatDateDDMMYYYYBuddhist_(work.admin_received_date) : '') +
+    '</div>';
+  var forwardingInfoHtml = swsdSectionHtml_('ข้อมูลหนังสือนำส่ง', forwardingBodyHtml);
+
+  // ข้อ 5 — "ชื่อผลงาน" กว้างตามความยาวข้อความจริง รองรับขึ้นบรรทัดใหม่ ไม่กำหนดความสูงกล่องเกินจำเป็น
+  var workBodyHtml = '<div class="swsd-row">' + swsdFieldHtml_('ชื่อผลงาน', work.work_title, 'swsd-field-wide') + '</div>';
+  var workInfoHtml = swsdSectionHtml_('ข้อมูลผลงาน', workBodyHtml);
+
+  // ข้อ 6/7 — คณะกรรมการประเมิน ย้ายมาล่างสุด 2 คอลัมน์ตามหน้าที่ ข้อมูลจริงจาก WorkCommitteeSnapshot ผ่าน
+  // resolveCommitteeRosterForSuccessPage_ (fallback CommitteeRoster ให้งานเก่าที่ไม่มี snapshot ในตัวอยู่แล้ว)
+  var committeeResolved = resolveCommitteeRosterForSuccessPage_(ss, work);
+  var committeeInfoHtml = swsdSectionHtml_('คณะกรรมการประเมิน', swsdCommitteeSectionHtml_(committeeResolved.roster));
+
+  // ข้อ 1/12 — ทั้งหมดอยู่ใน card เดียว ไม่ Accordion ไม่มี heading "ข้อมูลที่บันทึกแล้ว" (ตามรอบก่อน)
   return '' +
-    '<div class="detail-card">' +
-    personalInfoHtml + responsibleBoxHtml + forwardingInfoHtml + workInfoHtml + orgInfoHtml +
+    '<div class="detail-card swsd-card">' +
+    personalInfoHtml + orgInfoHtml + forwardingInfoHtml + workInfoHtml + committeeInfoHtml +
     '</div>';
 }
 
@@ -4563,16 +4549,35 @@ var STAFF_CSS_ = '' +
   // ข้อความหัวข้อเดิมในบรรทัดเดียวกันโดยไม่ต้องแก้ .reg-section-title ที่ใช้ร่วมกับหัวข้ออื่น/ฟอร์ม Register)
   '.swsd-regno-badge{display:inline-block;margin-left:12px;font-family:"Sarabun",sans-serif;font-size:16px;' +
   'font-weight:700;background:#e1f2e6;color:#196b43;border-radius:6px;padding:4px 12px;vertical-align:middle;}' +
-  // 2026-11-30 — requirement "ปรับ Layout ข้อมูลบุคคลตามหลัก UX/UI" ข้อ 1-4: chip กว้างตามเนื้อหาจริง (inline-flex,
-  // ไม่ใช้ grid/1fr เท่ากัน), align-items:stretch ให้กล่องแถวเดียวกันสูงเท่ากันอัตโนมัติ, ชิดซ้าย (ไม่มี
-  // justify-content ยืด), gap 16px ระหว่างกล่อง/12px ระหว่างแถว, padding 8px 12px, radius 6px, bg #eff3f4 สี
-  // #1f3b54 — เฉพาะส่วน "ข้อมูลบุคคล" (ไม่แตะ .field/.ro-value เดิมที่หนังสือนำส่ง/ผลงาน/หน่วยงานยังใช้อยู่)
-  '.swsd-chip-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:16px;margin-top:12px;}' +
-  '.swsd-chip{display:inline-flex;flex-direction:column;justify-content:center;flex:0 0 auto;max-width:100%;' +
-  'background:#eff3f4;color:#1f3b54;border-radius:6px;padding:8px 12px;box-sizing:border-box;}' +
-  '.swsd-chip-label{font-size:12px;color:#1f3b54;opacity:.72;margin-bottom:2px;}' +
-  '.swsd-chip-value{font-size:14px;color:#1f3b54;word-wrap:break-word;overflow-wrap:break-word;}' +
-  '.swsd-chip-value-name{font-size:16px;font-weight:700;}' +
+  // 2026-11-30 — requirement "REDESIGN ข้อมูลที่บันทึกแล้วทั้งหมด": Component กลางเดียวทุก Section ของการ์ด
+  // renderWorkSavedDataCard_ (Staff Workflow/Detail/Register Success — ไม่แตะฟอร์ม Register กรอกใหม่ คนละคลาส)
+  // แทน .swsd-chip*/.field-row-*/.reg-resp-cols-fit รอบก่อนทั้งหมด (ข้อ 9 "ใช้ CSS Class กลางเดียวกัน")
+  // swsd-section: หัวข้อ+เนื้อหา 1 ส่วน, เส้นแบ่งบนบางสีเขียวอ่อนคั่น Section (ยกเว้น Section แรก, ข้อ 10)
+  '.swsd-card{padding:14px 16px;}' +
+  '.swsd-section{padding-top:10px;margin-top:10px;border-top:1px solid #cfe3d7;}' +
+  '.swsd-section.swsd-section-first{padding-top:0;margin-top:0;border-top:none;}' +
+  '.swsd-section-title{font-size:14px;font-weight:600;color:#1f3b54;margin-bottom:8px;}' +
+  // swsd-row/swsd-field: แถวกล่อง Label บน + Value ล่าง กว้างตามเนื้อหาจริง (inline-flex, ไม่บังคับเท่ากัน) ชิดซ้าย
+  // สูงเท่ากันในแถวเดียวกันอัตโนมัติ (align-items:stretch) ขึ้นบรรทัดใหม่เมื่อพื้นที่ไม่พอ (ข้อ 11/13)
+  '.swsd-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:12px;}' +
+  '.swsd-field{display:inline-flex;flex-direction:column;justify-content:center;flex:0 0 auto;max-width:100%;' +
+  'background:#eff3f4;border-radius:6px;padding:6px 10px;box-sizing:border-box;}' +
+  '.swsd-field-wide{flex:1 1 220px;}' +
+  '.swsd-field-name .swsd-value{font-size:16px;font-weight:700;}' +
+  '.swsd-label{font-size:12px;color:#64748b;margin-bottom:2px;}' +
+  '.swsd-value{font-size:14px;font-weight:500;color:#1f3b54;word-wrap:break-word;overflow-wrap:anywhere;}' +
+  // swsd-committee-*: คณะกรรมการประเมิน 2 คอลัมน์ (ซ้าย=ประธาน+กรรมการ, ขวา=เลขา+ผู้ช่วยเลขา — ข้อ 6) align-items/
+  // align-content:start + height:auto ไม่บังคับทุกกล่องสูงเท่ากัน (ข้อ 8) มือถือยุบเป็น 1 คอลัมน์ (ข้อ 13)
+  '.swsd-committee-cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;align-content:start;}' +
+  '@media (max-width:640px){.swsd-committee-cols{grid-template-columns:1fr;}}' +
+  '.swsd-committee-col{display:flex;flex-direction:column;gap:10px;align-items:stretch;align-content:start;}' +
+  '.swsd-committee-role{background:#eff3f4;border-radius:6px;padding:6px 10px;box-sizing:border-box;height:auto;min-height:unset;}' +
+  '.swsd-committee-person{margin-top:2px;}' +
+  '.swsd-committee-list{margin:4px 0 0;padding-left:18px;}' +
+  '.swsd-committee-list li{margin-bottom:6px;}.swsd-committee-list li:last-child{margin-bottom:0;}' +
+  '.swsd-person-name{font-size:14px;font-weight:600;color:#1f3b54;}' +
+  '.swsd-person-meta{font-size:12px;color:#64748b;margin-top:1px;}' +
+  '.swsd-committee-empty{color:#64748b;font-weight:500;}' +
   // 2026-11-18 — Success Page รอบ 2: กล่อง value อ่านอย่างเดียว (ไม่มี dropdown arrow/focus/date picker — สเปคข้อ 5)
   // reuse ขนาด/font เดียวกับ .input เดิมเป๊ะ แค่พื้นหลังอ่อนกว่า+ไม่มีเส้นขอบเด่น ให้รู้ว่า "บันทึกแล้ว" ไม่ใช่กรอกได้
   '.ro-value{font-family:inherit;font-size:.92rem;padding:9px 10px;border:1px solid transparent;border-radius:8px;background:#f2f6f7;color:var(--text);min-height:1.3em;word-wrap:break-word;}' +
@@ -4593,12 +4598,6 @@ var STAFF_CSS_ = '' +
   // คอลัมน์ถ้าข้อความล้น) ชื่อยาว wrap ได้ปกติด้วย word-wrap ที่ .reg-resp-value อยู่แล้ว
   '.reg-resp-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:10px;}' +
   '@media (max-width:768px){.reg-resp-cols{grid-template-columns:1fr;gap:10px;}}' +
-  // 2026-11-30 — requirement ข้อ 3: กล่อง "คณะกรรมการประเมิน" (Success/Detail เท่านั้น) แต่ละช่องเป็นการ์ดย่อย
-  // กว้างเท่าเนื้อหาจริง (flex + fit-content) ไม่บังคับ 1fr เท่ากันเหมือน .reg-resp-cols เดิม ขึ้นบรรทัดใหม่เอง
-  // เมื่อเนื้อหารวมล้นแถว, มือถือ stack เต็มความกว้างกันข้อความอัดแน่น
-  '.reg-resp-cols-fit{display:flex;flex-wrap:wrap;gap:12px;margin-top:10px;}' +
-  '.reg-resp-cols-fit .reg-resp-col{flex:0 1 auto;min-width:150px;max-width:100%;background:#fff;border:1px solid var(--border);border-radius:8px;padding:10px 14px;box-sizing:border-box;}' +
-  '@media (max-width:768px){.reg-resp-cols-fit .reg-resp-col{flex:1 1 100%;}}' +
   '.reg-resp-label{font-size:.72rem;color:var(--muted);margin-bottom:2px;}' +
   // ชื่อบุคคลเด่นกว่า label เล็กน้อยตามที่ระบุ (ข้อ 12) — reuse ขนาด/สี navy แบบเดียวกับ .owner-summary-value เดิม
   '.reg-resp-value{font-size:.95rem;font-weight:700;color:var(--navy);line-height:1.35;word-wrap:break-word;}' +
