@@ -2001,7 +2001,7 @@ function buildStep89StationRows_(work, model, user) {
             '<div class="swft-drawer-row"><span class="swft-drawer-k">ใหม่</span><span class="swft-drawer-new">' + escapeHtml_(a.new_value || '-') + '</span></div>' +
             '</div>';
         }).join('');
-        inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + escapeHtml_(panelId) + '"><td colspan="7">' + itemsHtml + '</td></tr>';
+        inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + escapeHtml_(panelId) + '"><td colspan="6">' + itemsHtml + '</td></tr>';
       }
 
       rows.push({
@@ -2423,7 +2423,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         : '';
       if (hasReturnedForRevision) {
         inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + inspectPanelId + '">' +
-          '<td colspan="7">' + renderInspectionHistoryPanel_(inspectionEvents) + '</td></tr>';
+          '<td colspan="6">' + renderInspectionHistoryPanel_(inspectionEvents) + '</td></tr>';
       }
     }
 
@@ -2475,7 +2475,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         detailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + considerationPanelId + '"' +
           ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>';
         inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + considerationPanelId + '">' +
-          '<td colspan="7">' + renderConsiderationHistoryPanel_(considerationEvents) + '</td></tr>';
+          '<td colspan="6">' + renderConsiderationHistoryPanel_(considerationEvents) + '</td></tr>';
       } else {
         historyCellHtml = 'ไม่มี';
         detailBtnHtml = '';
@@ -2528,7 +2528,6 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       '<td class="swft-col-result">-</td>' +
       '<td class="swft-col-date">-</td>' +
       '<td class="swft-col-bookno">-</td>' +
-      '<td class="swft-col-history">-</td>' +
       '<td class="swft-col-detail">' +
       (hasSubRows ? '<button type="button" class="swft-group-toggle-btn" data-wfg-toggle="' + groupId + '" aria-expanded="false">รายละเอียด &#9662;</button>' : '') +
       '</td></tr>';
@@ -2541,7 +2540,6 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         '<td class="swft-col-result">' + sub.resultCellHtml + '</td>' +
         '<td class="swft-col-date">' + sub.dateInputHtml + '</td>' +
         '<td class="swft-col-bookno">' + sub.bookNoCellHtml + '</td>' +
-        '<td class="swft-col-history">' + sub.historyCellHtml + '</td>' +
         '<td class="swft-col-detail">' + sub.detailBtnHtml + '</td>' +
         '</tr>' +
         (sub.inspectRowHtml ? sub.inspectRowHtml.replace(/^<tr /, '<tr data-wfg-detail="' + groupId + '" ') : '');
@@ -2562,8 +2560,12 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     '<div class="swfg-header"><span class="swfg-header-icon">&#128197;</span>รายละเอียดขั้นตอนและการดำเนินการ</div>' +
     errorHtml +
     '<div class="swft-table-wrap"><table class="swft-table">' +
-    '<colgroup><col style="width:5%"><col style="width:23%"><col style="width:17%"><col style="width:17%"><col style="width:13%"><col style="width:13%"><col style="width:12%"></colgroup>' +
-    '<thead><tr><th>ลำดับ</th><th>ขั้นตอน</th><th>ผลการเลือก / รายละเอียด</th><th>วันที่ดำเนินการ</th><th>เลขหนังสือ</th><th>ประวัติการแก้ไข</th><th>ดูรายละเอียด</th></tr></thead>' +
+    // 2026-12-01 — requirement "ปรับความกว้างตาราง Workflow ให้กระชับ": ลบคอลัมน์ "ประวัติการแก้ไข" ออกจากหน้าจอ
+    // (เหลือ 6 คอลัมน์) เฉพาะการแสดงผล — ข้อมูลประวัติจริง (AuditLog/StatusHistory) ไม่ถูกแตะเลย ยังอ่าน/นับ/ส่ง
+    // เข้า Drawer ผ่านปุ่ม "ดูรายละเอียด" เดิมทุกประการ (sub.historyCellHtml ยังถูกคำนวณอยู่ใน JS ไม่ได้ลบตัวแปร
+    // ทิ้ง แค่เลิก render เป็น <td> ที่นี่) สัดส่วนใหม่ 5/42/17/14/13/9% ตามที่ระบุ เน้นคอลัมน์ "ขั้นตอน" กว้างสุด
+    '<colgroup><col style="width:5%"><col style="width:42%"><col style="width:17%"><col style="width:14%"><col style="width:13%"><col style="width:9%"></colgroup>' +
+    '<thead><tr><th>ลำดับ</th><th>ขั้นตอน</th><th>ผลการเลือก / รายละเอียด</th><th>วันที่ดำเนินการ</th><th>เลขหนังสือ</th><th>ดูรายละเอียด</th></tr></thead>' +
     '<tbody>' + rowsHtml + '</tbody>' +
     '</table></div>' +
     '<form method="post" target="_top" action="' + baseUrl + '" id="swfg-form">' +
@@ -5886,7 +5888,13 @@ PUBLIC_CSS_ += '' +
   // ตรงๆ ทำให้ td นี้หลุดจากการคำนวณความสูง/เส้น border-bottom ร่วมกับ td อื่นในแถวเดียวกันแบบปกติของ table —
   // ย้าย flex ไปไว้ที่ div ชั้นในแทน (.swft-step-cell, ดู markup renderStaffWorkflowRowsTable_) td เองกลับไปเป็น
   // table-cell ปกติเหมือน td อื่นทุกคอลัมน์ เส้น border-bottom จึงเรียงระดับเดียวกันทั้งแถวแล้ว
-  '.swft-step-cell{display:flex;align-items:center;gap:6px;flex-wrap:wrap;}' +
+  // 2026-12-01 — requirement "ปรับความกว้างตาราง Workflow ให้กระชับ" ข้อ 3: Desktop ห้ามแยกไอคอนขึ้นบรรทัดบน/
+  // ชื่อขั้นตอนลงบรรทัดล่าง (flex-wrap:wrap เดิมทำให้แยกได้เมื่อพื้นที่แคบ) เปลี่ยนเป็น nowrap เสมอบน Desktop —
+  // คอลัมน์ "ขั้นตอน" กว้างขึ้นเป็น 42% แล้ว (เดิม 23%) ตามสัดส่วนใหม่ ช่วยให้พอดีบรรทัดเดียวโดยไม่ต้องตัด ...
+  // (ไม่มี text-overflow/ellipsis ที่ไหนอยู่แล้ว ชื่อยาวเกินจะ wrap ภายในตัวมันเองได้ปกติ ไม่ใช่การตัดทิ้ง) Mobile
+  // (<=760px) อนุญาตให้กลับไป wrap ได้ตามที่ระบุ
+  '.swft-step-cell{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;}' +
+  '@media (max-width:760px){.swft-step-cell{flex-wrap:wrap;}}' +
   // 2026-11-26 — PART D3-D5: ย่อหน้าชื่อขั้นตอนที่ใช้ Checkbox (internal step 4/5/6) เข้าไป 1 tab เฉพาะไอคอน+
   // ชื่อขั้นตอนในคอลัมน์ "ขั้นตอน" เท่านั้น (วงกลมลำดับ/Checkbox/วันที่/เลขหนังสือ/ประวัติ/ปุ่มดูรายละเอียด ไม่ย่อ
   // เพราะ .workflow-step-indent ใส่แค่ที่ div.swft-step-cell เท่านั้น ไม่กระทบ td อื่นเลย) 24px desktop ตามที่ระบุ
