@@ -3844,6 +3844,143 @@ function swsdCommitteeSectionHtml_(roster) {
     '</div>';
 }
 
+/* ====================================================================================================
+ * 2026-12-01 — "Redesign การ์ดข้อมูลที่บันทึกแล้ว รอบ 2" (prefix sc2- ไม่ชนกับ swsd-, reg-, field- เดิม)
+ * เหตุผล: ดีไซน์ swsd-* รอบก่อน (30 พ.ย.) ยังมีปัญหา (1) ช่อง "ชื่อหน่วยงาน" ยืด flex:1 เต็มแถวเหลือพื้นที่ว่างมาก
+ * (2) ทุก field เป็นกล่องเทาเท่ากันหมด ไม่มี visual hierarchy ชื่อบุคคล/เลขทะเบียนไม่เด่น (3) คณะกรรมการอัดรวม
+ * ในกล่องเดียวต่อบทบาทอ่านยาก ประธานไม่เด่น (4) เบอร์โทรเลข 0 นำหน้าหายเพราะชีตเก็บเป็นตัวเลข — เขียนเป็น
+ * component ใหม่ชุดนี้ทั้งหมด (ไม่ลบ swsd* เดิม เก็บไว้เผื่อย้อนกลับ, แค่เลิกเรียกใช้จาก renderWorkSavedDataCard_)
+ * ==================================================================================================== */
+
+/** ตัวอักษรแรกสำหรับ avatar วงกลม — ข้ามสระหน้า เ แ โ ใ ไ (เช่น "เมธิตา" -> "ม") ไม่มีข้อมูล -> "-" */
+function sc2Initial_(text) {
+  var s = (text || '').toString().trim();
+  if (!s) return '-';
+  var leadVowels = 'เแโใไ';
+  var i = 0;
+  while (i < s.length - 1 && leadVowels.indexOf(s.charAt(i)) !== -1) i++;
+  return s.charAt(i) || '-';
+}
+
+/** จัดรูปแบบเบอร์โทรสำหรับแสดงผลเท่านั้น (ห้ามแก้ค่าจริงในชีต) — เลข 9 หลักไม่ขึ้นต้นด้วย 0 เติม 0 ให้ (ชีตเก็บเป็น
+ *  ตัวเลขทำให้ 0 นำหน้าหาย) ได้ 10 หลักจัดรูป xxx-xxx-xxxx กรณีอื่นแสดงค่าดิบตามเดิม ไม่มีค่า -> '' */
+function sc2FormatPhone_(raw) {
+  if (raw === null || raw === undefined || raw === '') return '';
+  var digits = String(raw).replace(/[^0-9]/g, '');
+  if (digits.length === 9 && digits.charAt(0) !== '0') digits = '0' + digits;
+  if (digits.length === 10) return digits.substr(0, 3) + '-' + digits.substr(3, 3) + '-' + digits.substr(6);
+  return String(raw);
+}
+
+/** ย่อชื่อหน่วยงานของกรรมการเพื่อแสดงผลในการ์ดรายคนเท่านั้น (ไม่แก้ชื่อหน่วยงานหลักของงาน/WorkCommitteeSnapshot) */
+function sc2ShortOrg_(orgName) {
+  if (!orgName) return orgName;
+  var s = String(orgName);
+  s = s.replace(/สำนักงานสาธารณสุขจังหวัด/g, 'สสจ.');
+  s = s.replace(/สำนักงานสาธารณสุขอำเภอ/g, 'สสอ.');
+  return s;
+}
+
+/** การ์ดรายคน 1 ใบในคณะกรรมการประเมิน — avatar (อักษรย่อ/เลขลำดับ/"-") + ชื่อ + ตำแหน่ง · หน่วยงาน (ย่อ)
+ *  person=null -> การ์ด "ยังไม่ได้กำหนด" สีจาง ไม่มีบรรทัดตำแหน่ง·หน่วยงาน */
+function sc2PersonCardHtml_(person, avatarText, variantClass) {
+  var nameText = (person && person.name) || 'ยังไม่ได้กำหนด';
+  var metaHtml = person
+    ? '<div class="sc2-person-meta">' + escapeHtml_(person.title || 'ยังไม่ได้กำหนด') + ' &middot; ' + escapeHtml_(sc2ShortOrg_(person.org) || 'ยังไม่ได้กำหนด') + '</div>'
+    : '';
+  return '<div class="sc2-person' + (variantClass ? ' ' + variantClass : '') + '">' +
+    '<div class="sc2-person-avatar">' + escapeHtml_(avatarText) + '</div>' +
+    '<div class="sc2-person-body"><div class="sc2-person-name">' + escapeHtml_(nameText) + '</div>' + metaHtml + '</div>' +
+    '</div>';
+}
+
+/** เนื้อหา 1 บทบาทในคณะกรรมการประเมิน (ประธาน/เลขา/ผู้ช่วยเลขา/กรรมการ) — label บทบาท + การ์ดรายคน (เรียง
+ *  แนวตั้งปกติ, opts.numbered=true ใช้ grid 2 คอลัมน์ + avatar เป็นเลขลำดับ 1,2,3... สำหรับกรรมการ) ไม่จำกัดจำนวน
+ *  คน, ไม่มีคนเลย -> การ์ดเดียว "ยังไม่ได้กำหนด" opts.chair=true -> เน้นการ์ดด้วย .sc2-person-chair */
+function sc2RolePeopleHtml_(roleLabel, list, opts) {
+  opts = opts || {};
+  var peopleHtml;
+  if (!list || !list.length) {
+    peopleHtml = sc2PersonCardHtml_(null, '–', opts.chair ? 'sc2-person-chair sc2-person-empty' : 'sc2-person-empty');
+  } else {
+    peopleHtml = list.map(function (p, idx) {
+      var avatarText = opts.numbered ? String(idx + 1) : sc2Initial_(p && p.name);
+      return sc2PersonCardHtml_(p, avatarText, opts.chair ? 'sc2-person-chair' : '');
+    }).join('');
+  }
+  var wrapClass = opts.numbered ? 'sc2-member-grid' : 'sc2-role-stack';
+  return '<div class="sc2-role-col"><div class="sc2-role-label">' + escapeHtml_(roleLabel) + '</div>' +
+    '<div class="' + wrapClass + '">' + peopleHtml + '</div></div>';
+}
+
+/** 1 field label บน + value ตัวหนาล่าง (ใช้กับกริดหนังสือนำส่ง) ไม่มีค่า -> '-' */
+function sc2FieldHtml_(label, value) {
+  return '<div class="sc2-field"><div class="sc2-field-label">' + escapeHtml_(label) + '</div>' +
+    '<div class="sc2-field-value">' + escapeHtml_(value || '-') + '</div></div>';
+}
+
+/** 1 Section (หน่วยงาน/หนังสือนำส่ง/ผลงาน/คณะกรรมการ) — ไอคอนกล่องมุมมนพื้นเขียวอ่อน + หัวข้อ, คั่น Section ด้วย
+ *  เส้นประบางด้านบน (iconHtml เป็น HTML entity คงที่ในโค้ด ไม่ใช่ข้อมูลผู้ใช้ จึงไม่ escape) */
+function sc2SectionHtml_(iconHtml, titleText, bodyHtml) {
+  return '<div class="sc2-section"><div class="sc2-section-head">' +
+    '<span class="sc2-section-icon">' + iconHtml + '</span>' +
+    '<span class="sc2-section-title">' + escapeHtml_(titleText) + '</span>' +
+    '</div><div class="sc2-section-body">' + bodyHtml + '</div></div>';
+}
+
+/** CSS ของการ์ด sc2 ทั้งหมด ฝังเป็น <style> คู่กับ HTML ของการ์ดเอง (ไม่แก้ก้อน CSS ใหญ่เดิมใน renderHead_) */
+function sc2CardCss_() {
+  return '<style>' +
+    '.sc2-card{padding:0;overflow:hidden;}' +
+    '.sc2-hero{display:flex;align-items:flex-start;gap:14px;flex-wrap:wrap;padding:18px 18px 16px;background:linear-gradient(180deg,#e9f6ef 0%,#ffffff 100%);}' +
+    '.sc2-hero-avatar{flex:0 0 auto;width:48px;height:48px;border-radius:50%;background:#1a7a52;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;}' +
+    '.sc2-hero-main{flex:1 1 180px;min-width:0;}' +
+    '.sc2-hero-name{font-size:20px;font-weight:700;color:#1f3b54;word-wrap:break-word;overflow-wrap:anywhere;}' +
+    '.sc2-hero-position{font-size:13px;color:#64748b;margin-top:2px;}' +
+    '.sc2-hero-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}' +
+    '.sc2-chip{display:inline-block;background:#f5f8f7;border:1px solid #e3ebe8;color:#1f3b54;font-size:12px;border-radius:999px;padding:3px 10px;max-width:100%;overflow-wrap:anywhere;}' +
+    '.sc2-hero-regno{flex:0 0 auto;text-align:right;min-width:0;}' +
+    '.sc2-hero-regno-label{font-size:11px;color:#64748b;margin-bottom:2px;}' +
+    '.sc2-hero-regno-value{font-size:19px;font-weight:700;color:#196b43;background:#e1f2e6;border-radius:8px;padding:5px 14px;white-space:nowrap;}' +
+    '.sc2-section{padding:14px 18px;border-top:1px dashed #dfe8e4;}' +
+    '.sc2-section-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;}' +
+    '.sc2-section-icon{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;background:#e1f2e6;font-size:14px;flex:0 0 auto;}' +
+    '.sc2-section-title{font-size:14px;font-weight:600;color:#1f3b54;}' +
+    '.sc2-org-box{display:flex;align-items:flex-start;gap:10px;background:#f5f8f7;border:1px solid #e3ebe8;border-radius:10px;padding:10px 14px;flex-wrap:wrap;}' +
+    '.sc2-org-type{flex:0 0 auto;font-size:12px;color:#196b43;background:#e1f2e6;border-radius:6px;padding:3px 9px;font-weight:600;}' +
+    '.sc2-org-main{flex:1 1 180px;min-width:0;}' +
+    '.sc2-org-name{font-size:15.5px;font-weight:700;color:#1f3b54;word-wrap:break-word;overflow-wrap:anywhere;}' +
+    '.sc2-org-meta{font-size:13px;color:#64748b;margin-top:3px;}' +
+    '.sc2-org-meta b{color:#1f3b54;font-weight:600;}' +
+    '.sc2-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}' +
+    '.sc2-field{background:#f5f8f7;border:1px solid #e3ebe8;border-radius:10px;padding:8px 12px;min-width:0;}' +
+    '.sc2-field-label{font-size:11px;color:#64748b;margin-bottom:3px;}' +
+    '.sc2-field-value{font-size:14px;font-weight:700;color:#1f3b54;word-wrap:break-word;overflow-wrap:anywhere;}' +
+    '.sc2-work-box{background:#fdf6e7;border:1px solid #f2e2bd;border-radius:10px;padding:12px 14px;font-size:14px;font-weight:700;color:#1f3b54;word-wrap:break-word;overflow-wrap:anywhere;}' +
+    '.sc2-committee-top{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}' +
+    '.sc2-committee-bottom{margin-top:12px;}' +
+    '.sc2-role-col{min-width:0;}' +
+    '.sc2-role-label{font-size:12px;font-weight:600;color:#64748b;margin-bottom:6px;}' +
+    '.sc2-role-stack{display:flex;flex-direction:column;gap:8px;}' +
+    '.sc2-member-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}' +
+    '.sc2-person{display:flex;align-items:flex-start;gap:8px;background:#f5f8f7;border:1px solid #e3ebe8;border-radius:10px;padding:8px 10px;min-width:0;}' +
+    '.sc2-person-avatar{flex:0 0 auto;width:28px;height:28px;border-radius:50%;background:#dbe6e2;color:#1f3b54;display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;}' +
+    '.sc2-person-chair{border-color:#bfe3cf;background:#eef9f1;}' +
+    '.sc2-person-chair .sc2-person-avatar{background:#1a7a52;color:#fff;}' +
+    '.sc2-person-empty{opacity:.65;}' +
+    '.sc2-person-body{min-width:0;flex:1 1 auto;}' +
+    '.sc2-person-name{font-size:13.5px;font-weight:600;color:#1f3b54;word-wrap:break-word;overflow-wrap:anywhere;}' +
+    '.sc2-person-meta{font-size:11.5px;color:#64748b;margin-top:1px;word-wrap:break-word;overflow-wrap:anywhere;}' +
+    '@media (max-width:760px){' +
+    '.sc2-hero{flex-direction:column;}' +
+    '.sc2-hero-regno{text-align:left;width:100%;}' +
+    '.sc2-grid-3{grid-template-columns:1fr;}' +
+    '.sc2-committee-top{grid-template-columns:1fr;}' +
+    '.sc2-member-grid{grid-template-columns:1fr;}' +
+    '}' +
+    '</style>';
+}
+
 /**
  * Success Page รอบ 2 (2026-11-18 ตาม requirement ใหม่ "หน้าสรุป+ดำเนิน Workflow ต่อได้ในหน้าเดียว") — แทนที่โครง
  * การ์ดใหญ่กลางหน้าเดิม (icon ring + ปุ่ม 2 ปุ่มไปหน้าอื่น) ด้วย: 1) banner compact ด้านบน 2) การ์ด "ข้อมูลที่
@@ -3869,59 +4006,81 @@ function swsdCommitteeSectionHtml_(roster) {
  * Header/Context เท่านั้น")
  */
 function renderWorkSavedDataCard_(ss, work) {
-  // 2026-11-30 — requirement "REDESIGN ข้อมูลที่บันทึกแล้วทั้งหมด": ลำดับ Section ใหม่ (ข้อ 1) ข้อมูลบุคคล ->
-  // ข้อมูลหน่วยงาน -> ข้อมูลหนังสือนำส่ง -> ข้อมูลผลงาน -> คณะกรรมการประเมิน (ย้ายมาล่างสุด) ทุก Section ใช้
-  // Component กลางเดียวกัน (swsdFieldHtml_/swsdSectionHtml_) ไม่มี Section ไหนถูกซ่อน/ทำ Accordion (ข้อ 1)
-  // registration_no = work.tracking_no ตัวเดียวกับทุกหน้า (ไม่แปลงเป็น Number, ไม่แก้หน้า Register กรอกข้อมูลใหม่)
-  var regNoBadgeHtml = work.tracking_no
-    ? '<span class="swsd-regno-badge">เลขทะเบียน ' + escapeHtml_(work.tracking_no) + '</span>'
-    : '';
+  // 2026-12-01 — "Redesign การ์ดข้อมูลที่บันทึกแล้ว รอบ 2": เปลี่ยนมาใช้ component sc2-* ทั้งหมด (ดูเหตุผล/สเปค
+  // เต็มที่ comment บล็อกเหนือ sc2Initial_ ด้านบน) swsdSectionHtml_/swsdFieldHtml_/swsdCommitteeSectionHtml_ ของ
+  // รอบก่อน (30 พ.ย.) ยังเก็บไว้ในไฟล์เผื่อย้อนกลับ แค่เลิกเรียกใช้จากจุดนี้
 
-  // ข้อ 2 — ชื่อ-นามสกุล รวมคำนำหน้า+ชื่อ+นามสกุลเป็นกล่องเดียว (แสดงผลเท่านั้น ไม่รวม field จริงในฐานข้อมูล) อยู่
-  // แถวเดียวกับตำแหน่ง/ด้าน-สาขา/เลขตำแหน่งเดิมบน desktop เมื่อพื้นที่พอ ไม่มีเบอร์โทร (ซ้ำกับข้อมูลหน่วยงาน)
+  // ส่วนหัว (Hero) — avatar อักษรแรกของ first_name + ชื่อเต็ม(คำนำหน้า+ชื่อ+นามสกุล)ตัวใหญ่ + ตำแหน่ง + chip
+  // ด้าน/เลขตำแหน่งเดิม (ซ่อน chip ที่ไม่มีค่า) + ป้ายเลขทะเบียนเด่นขวา (work.tracking_no ตัวเดียวกับทุกหน้า
+  // แสดงเป็น string ตรงๆ ไม่แปลงเป็น Number)
   var fullNameParts = [work.title_name, work.first_name, work.last_name].filter(function (v) { return v; });
-  var fullNameText = fullNameParts.length ? fullNameParts.join(' ') : '-';
-  var personalBodyHtml = '<div class="swsd-row">' +
-    swsdFieldHtml_('ชื่อ-นามสกุล', fullNameText, 'swsd-field-name') +
-    swsdFieldHtml_('ตำแหน่ง', work.position) +
-    swsdFieldHtml_('ด้าน/สาขา', work.specialty) +
-    swsdFieldHtml_('เลขตำแหน่งเดิม', work.position_no) +
+  var fullNameText = fullNameParts.length ? fullNameParts.join(' ') : 'ยังไม่ได้กำหนด';
+  var specialtyChipHtml = work.specialty ? '<span class="sc2-chip">ด้าน: ' + escapeHtml_(work.specialty) + '</span>' : '';
+  var positionNoChipHtml = work.position_no ? '<span class="sc2-chip">เลขตำแหน่งเดิม ' + escapeHtml_(work.position_no) + '</span>' : '';
+  var regNoHtml = work.tracking_no
+    ? '<div class="sc2-hero-regno"><div class="sc2-hero-regno-label">เลขทะเบียน</div><div class="sc2-hero-regno-value">' + escapeHtml_(work.tracking_no) + '</div></div>'
+    : '';
+  var heroHtml = '' +
+    '<div class="sc2-hero">' +
+    '<div class="sc2-hero-avatar">' + escapeHtml_(sc2Initial_(work.first_name)) + '</div>' +
+    '<div class="sc2-hero-main">' +
+    '<div class="sc2-hero-name">' + escapeHtml_(fullNameText) + '</div>' +
+    '<div class="sc2-hero-position">' + escapeHtml_(work.position || '-') + '</div>' +
+    ((specialtyChipHtml || positionNoChipHtml) ? '<div class="sc2-hero-chips">' + specialtyChipHtml + positionNoChipHtml + '</div>' : '') +
+    '</div>' +
+    regNoHtml +
     '</div>';
-  var personalInfoHtml = swsdSectionHtml_('ข้อมูลบุคคล' + regNoBadgeHtml, personalBodyHtml, true);
 
-  // ข้อ 3 — ประเภทหน่วยงาน | ชื่อหน่วยงาน (กว้างตามเนื้อหา) | จังหวัด | เบอร์โทรติดต่อ แถวเดียวกัน
-  // work.organization_type ไม่มีจริงใน Works ต้อง derive จาก organization_id ย้อนหา OrganizationMaster (เดิม)
+  // ข้อมูลหน่วยงาน — กล่องเดียวแนวนอน (แก้ปัญหาเดิม "ชื่อหน่วยงานยืดเต็มแถว") ประเภทเป็น badge เล็กซ้าย, ชื่อ
+  // หน่วยงานตัวหนา, บรรทัดรอง จังหวัด+โทร (เบอร์โทรผ่าน sc2FormatPhone_ กู้เลข 0 นำหน้า — แสดงผลเท่านั้น ไม่แก้
+  // ค่าจริงในชีต) organization_type ไม่มีจริงใน Works ต้อง derive จาก organization_id ย้อนหา OrganizationMaster
   var orgMasterRow = work.organization_id ? findOrganizationMasterById_(ss, work.organization_id) : null;
-  var orgBodyHtml = '<div class="swsd-row">' +
-    swsdFieldHtml_('ประเภทหน่วยงาน', orgMasterRow ? orgMasterRow.organization_type : '') +
-    swsdFieldHtml_('ชื่อหน่วยงาน', work.org_from, 'swsd-field-wide') +
-    swsdFieldHtml_('จังหวัด', work.province) +
-    swsdFieldHtml_('เบอร์โทรติดต่อ', work.phone) +
+  var orgTypeText = orgMasterRow ? orgMasterRow.organization_type : '';
+  var phoneText = sc2FormatPhone_(work.phone);
+  var orgMetaParts = [];
+  if (work.province) orgMetaParts.push('จังหวัด <b>' + escapeHtml_(work.province) + '</b>');
+  if (phoneText) orgMetaParts.push('โทร <b>' + escapeHtml_(phoneText) + '</b>');
+  var orgBodyHtml = '' +
+    '<div class="sc2-org-box">' +
+    (orgTypeText ? '<div class="sc2-org-type">' + escapeHtml_(orgTypeText) + '</div>' : '') +
+    '<div class="sc2-org-main">' +
+    '<div class="sc2-org-name">' + escapeHtml_(work.org_from || '-') + '</div>' +
+    (orgMetaParts.length ? '<div class="sc2-org-meta">' + orgMetaParts.join('&nbsp;&nbsp;&nbsp;') + '</div>' : '') +
+    '</div>' +
     '</div>';
-  var orgInfoHtml = swsdSectionHtml_('ข้อมูลหน่วยงาน', orgBodyHtml);
+  var orgInfoHtml = sc2SectionHtml_('&#127973;', 'ข้อมูลหน่วยงาน', orgBodyHtml);
 
-  // ข้อ 4 — เลขที่หนังสือนำส่ง | วันที่ส่งหนังสือ | วันที่ธุรการรับเรื่อง แถวเดียวกัน วันที่แสดงเฉพาะวันที่ พ.ศ.
-  // ไม่มีเวลา (formatDateDDMMYYYYBuddhist_ เดิม ไม่คำนวณวันที่ใหม่)
-  var forwardingBodyHtml = '<div class="swsd-row">' +
-    swsdFieldHtml_('เลขที่หนังสือนำส่ง', work.forwarding_book_no) +
-    swsdFieldHtml_('วันที่ส่งหนังสือ', work.forwarding_book_date ? formatDateDDMMYYYYBuddhist_(work.forwarding_book_date) : '') +
-    swsdFieldHtml_('วันที่ธุรการรับเรื่อง', work.admin_received_date ? formatDateDDMMYYYYBuddhist_(work.admin_received_date) : '') +
+  // ข้อมูลหนังสือนำส่ง — grid 3 คอลัมน์เท่ากัน วันที่แสดงเฉพาะวันที่ พ.ศ. ไม่มีเวลา (formatDateDDMMYYYYBuddhist_ เดิม)
+  var forwardingBodyHtml = '<div class="sc2-grid-3">' +
+    sc2FieldHtml_('เลขที่หนังสือนำส่ง', work.forwarding_book_no) +
+    sc2FieldHtml_('วันที่ส่งหนังสือ', work.forwarding_book_date ? formatDateDDMMYYYYBuddhist_(work.forwarding_book_date) : '') +
+    sc2FieldHtml_('วันที่ธุรการรับเรื่อง', work.admin_received_date ? formatDateDDMMYYYYBuddhist_(work.admin_received_date) : '') +
     '</div>';
-  var forwardingInfoHtml = swsdSectionHtml_('ข้อมูลหนังสือนำส่ง', forwardingBodyHtml);
+  var forwardingInfoHtml = sc2SectionHtml_('&#128196;', 'ข้อมูลหนังสือนำส่ง', forwardingBodyHtml);
 
-  // ข้อ 5 — "ชื่อผลงาน" กว้างตามความยาวข้อความจริง รองรับขึ้นบรรทัดใหม่ ไม่กำหนดความสูงกล่องเกินจำเป็น
-  var workBodyHtml = '<div class="swsd-row">' + swsdFieldHtml_('ชื่อผลงาน', work.work_title, 'swsd-field-wide') + '</div>';
-  var workInfoHtml = swsdSectionHtml_('ข้อมูลผลงาน', workBodyHtml);
+  // ข้อมูลผลงาน — กล่องเดียวเต็มแถวพื้นครีมอ่อน ตัดบรรทัดได้ตามความยาวจริง
+  var workBodyHtml = '<div class="sc2-work-box">' + escapeHtml_(work.work_title || '-') + '</div>';
+  var workInfoHtml = sc2SectionHtml_('&#128202;', 'ข้อมูลผลงาน', workBodyHtml);
 
-  // ข้อ 6/7 — คณะกรรมการประเมิน ย้ายมาล่างสุด 2 คอลัมน์ตามหน้าที่ ข้อมูลจริงจาก WorkCommitteeSnapshot ผ่าน
-  // resolveCommitteeRosterForSuccessPage_ (fallback CommitteeRoster ให้งานเก่าที่ไม่มี snapshot ในตัวอยู่แล้ว)
+  // คณะกรรมการประเมิน — แถวบน 3 คอลัมน์ (ประธาน/เลขา/ผู้ช่วยเลขา, การ์ดประธานเน้นเขียว) แถวล่างกรรมการ grid 2
+  // คอลัมน์ avatar เลขลำดับ ข้อมูลจริงจาก WorkCommitteeSnapshot ผ่าน resolveCommitteeRosterForSuccessPage_
+  // (มี fallback ให้งานเก่าที่ไม่มี snapshot อยู่แล้ว ไม่ต้องเช็คซ้ำที่นี่) ไม่จำกัดจำนวนคนต่อบทบาท
   var committeeResolved = resolveCommitteeRosterForSuccessPage_(ss, work);
-  var committeeInfoHtml = swsdSectionHtml_('คณะกรรมการประเมิน', swsdCommitteeSectionHtml_(committeeResolved.roster));
+  var roster = committeeResolved.roster;
+  var committeeBodyHtml = '' +
+    '<div class="sc2-committee-top">' +
+    sc2RolePeopleHtml_('ประธานกรรมการ', roster.CHAIRMAN, { chair: true }) +
+    sc2RolePeopleHtml_('เลขานุการ', roster.SECRETARY, {}) +
+    sc2RolePeopleHtml_('ผู้ช่วยเลขานุการ', roster.ASSISTANT_SECRETARY, {}) +
+    '</div>' +
+    '<div class="sc2-committee-bottom">' + sc2RolePeopleHtml_('กรรมการ', roster.MEMBER, { numbered: true }) + '</div>';
+  var committeeInfoHtml = sc2SectionHtml_('&#128101;', 'คณะกรรมการประเมิน', committeeBodyHtml);
 
-  // ข้อ 1/12 — ทั้งหมดอยู่ใน card เดียว ไม่ Accordion ไม่มี heading "ข้อมูลที่บันทึกแล้ว" (ตามรอบก่อน)
+  // ทั้งหมดอยู่ใน card เดียว ไม่ Accordion เห็นทั้งหมดในครั้งเดียว ไม่มี heading "ข้อมูลที่บันทึกแล้ว"
   return '' +
-    '<div class="detail-card swsd-card">' +
-    personalInfoHtml + orgInfoHtml + forwardingInfoHtml + workInfoHtml + committeeInfoHtml +
+    '<div class="detail-card sc2-card">' +
+    sc2CardCss_() +
+    heroHtml + orgInfoHtml + forwardingInfoHtml + workInfoHtml + committeeInfoHtml +
     '</div>';
 }
 
