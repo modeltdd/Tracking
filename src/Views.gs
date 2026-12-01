@@ -1930,8 +1930,19 @@ function buildStep89StationRows_(work, model, user) {
 
     stations.forEach(function (s) {
       var state;
-      if (s.station_key === model.currentKey) state = 'current';
-      else if (model.doneMap[s.station_key]) state = 'done';
+      // 2026-12-01 — BUG FIX "วันที่/เลขหนังสือไม่แสดงหลังบันทึกผลการพิจารณาครั้งแรก" (requirement 1 ธ.ค. 2569
+      // ข้อ 11 "ตรวจสอบว่าปัญหาเดียวกันเกิดกับขั้นตอนอื่นหรือไม่... ให้แก้ที่ Shared ... Renderer"): ตรวจโค้ดจริง
+      // พบ Root Cause เดียวกันเกิดทั้งสาย s8_1->s8_2->...->s8_6->s9_1->...->s9_4 จริง — ทุก hop เปลี่ยนหน่วยงาน
+      // รับผิดชอบ (org ต่างกันทุกคู่ ยืนยันจาก WorkflowStates) เดิมเช็ค "s.station_key===currentKey" ก่อน
+      // doneMap ทำให้ station ที่เพิ่ง arrive (มีข้อมูลจริงจาก transition ที่พามาถึงแล้ว) ยังโชว์เป็น 'current'
+      // รอกรอกฟอร์มเปล่าของ hop ถัดไปทับข้อมูลเดิมเสมอ จนกว่าจะกดบันทึก hop ถัดไปอีกครั้งข้อมูลเก่าจึงเพิ่งโผล่ —
+      // สลับลำดับเป็น "เคย arrive แล้ว (มี doneMap) = done เสมอ" ก่อน แล้วค่อยหาว่า hop ถัดไป (ปลายทางของ
+      // eligibleTransitions ตัวเดียวที่มีอยู่จริงตอนนี้) อยู่ station ไหนใน [8,9] นี้ ให้ station นั้นเป็น
+      // 'current' แทน (ครอบคลุมทุก hop อัตโนมัติ ไม่ hardcode คู่ station ไหนเลย) ไม่เปลี่ยน transition/
+      // current_state/Internal Code ใดๆ เลย แก้แค่ลำดับการตัดสิน state ที่ Renderer จุดเดียว
+      if (model.doneMap[s.station_key]) state = 'done';
+      else if (s.station_key === model.currentKey) state = 'current'; // fallback กันไว้ (ปกติ doneMap มีอยู่แล้วเสมอตอนนี้)
+      else if (model.eligibleTransitions.length === 1 && model.eligibleTransitions[0].to_state === s.station_key) state = 'current';
       else if (model.skippedMainSteps[String(n)]) state = 'skipped';
       else state = 'pending';
 
@@ -2084,9 +2095,34 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // วันที่/เลขหนังสือจริงมีอยู่แล้วจากฟอร์มตัดสินผลที่พาเข้ามา)
     if (n === model.currentMainStepNumber) {
       state = (model.currentStationIsTerminal && model.eligibleTransitions.length === 0) ? 'done' : 'current';
+      // 2026-12-01 — BUG FIX "วันที่/เลขหนังสือไม่แสดงหลังบันทึกผลการพิจารณาครั้งแรก" (requirement 1 ธ.ค. 2569):
+      // Root Cause จริง (ตรวจโค้ด ไม่เดา) — s7 (จุดตัดสินผล, org='เลขา') เลือกผลแล้วไป s7_1/7_2/7_3/7_4 (org='สนง
+      // เขต' คนละหน่วยงานจริง ยืนยันจาก WorkflowStates) ซึ่งยัง parentStepOrder_ เดิม (floor('7.x')==='7') จึงยัง
+      // ถือเป็น n=7 แถวเดิม — ลูกแต่ละตัวมี transition ต่ออีกเส้นจริง ("แจ้งผลหน่วยงาน" โดย สนง เขต, s7_1_s10/
+      // s7_2_s8_1/s7_3_s8_1/s7_4_s10) ทำให้ state ค้างเป็น 'current' รอกรอกข้อมูลของ action ที่ 2 นั้นทับ แทนที่จะ
+      // โชว์ผลการตัดสิน (action ที่ 1 ซึ่งบันทึกสำเร็จสมบูรณ์แล้วจริงตั้งแต่ครั้งแรก — performStateTransition_ ไม่มี
+      // บั๊ก ข้อมูลอยู่ใน StatusHistory ถูกต้องแล้ว ปัญหาอยู่ที่ Renderer เลือกแสดงผิดจุดเท่านั้น) แก้โดยถือว่าแถว
+      // n=7 "done" ทันทีที่ตัดสินผลแล้ว (current_station_key ขยับไปลูกตัวใดตัวหนึ่งแล้ว) ส่วนช่องกรอกของ action ที่ 2
+      // ย้ายไปแสดงที่แถวของ main step ปลายทางจริงแทน (n=10/n=8 — ดู else if ด้านล่างกับ buildStep89StationRows_)
+      if (n === 7 && (work.current_station_key === 's7_1' || work.current_station_key === 's7_2' ||
+          work.current_station_key === 's7_3' || work.current_station_key === 's7_4')) {
+        state = 'done';
+      }
     }
     else if (model.skippedMainSteps[String(n)]) state = 'skipped';
     else if (n < model.currentMainStepNumber) state = 'done';
+    // 2026-12-01 — BUG FIX (ต่อ): n=10 (bucket8 "แจ้งผลให้หน่วยงานต้นสังกัด" ของ Owner Timeline) ต้องกลายเป็น
+    // 'current' ทันทีตอนตัดสินผล step 7 เป็น "ผ่าน"/"ไม่ผ่าน" (current_station_key=s7_1/s7_4) เพราะ action ที่ 2
+    // จริง (s7_1_s10/s7_4_s10) มีปลายทางที่ s10 (main step 10) ไม่ใช่ n=7 — ไม่เปลี่ยน transition/current_state
+    // ใดๆ เลย (ยิงตามสถานะคงเดิม) แค่ย้ายจุด render ช่องกรอกมาที่นี่ตามที่ยืนยัน กรณี "แก้ไข 2/6 เดือน" ปลายทางคือ
+    // s8_1 (main step 8) ดู override ที่ buildStep89StationRows_ แทน (ไม่ใช่แถวนี้)
+    //
+    // เพิ่ม s9_4 (ข้อ 11 ของ requirement — Root Cause เดียวกัน พบที่ "ผลการพิจารณาครั้งที่ 2" ด้วยจริง): s9_4
+    // (org='เลขา') เมื่อ arrive แล้วมีข้อมูลจริงของตัวเอง (ดู buildStep89StationRows_ — ตอนนี้โชว์ 'done' ทันที
+    // ตาม fix ข้างบนแล้ว) ส่วน transition ถัดไป (s9_4_s10_pass, ตัดสินผลรอบ 2 จริง) org ปลายทาง='สนง เขต' ต่างจาก
+    // 'เลขา' เหมือน s7_1/s7_4->s10 เป๊ะ จึงต้อง render ที่นี่เช่นกัน ไม่งั้นฟอร์มตัดสินผลรอบ 2 จะหายไปทั้งหมด
+    else if (n === 10 && (work.current_station_key === 's7_1' || work.current_station_key === 's7_4' ||
+        work.current_station_key === 's9_4')) state = 'current';
     else state = 'pending';
 
     var rep = null;
