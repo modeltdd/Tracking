@@ -1229,13 +1229,10 @@ function renderWorkDetailBody_(ss, work, history, stationsMap, baseUrl, user, er
   // (การ์ด "ข้อมูลที่บันทึกแล้ว") ต้องมีเนื้อหา/layout เหมือน Success Page เป๊ะ จึงแยกเครื่องมือเฉพาะหน้า Detail
   // (หมายเหตุ/ภาพหน้าปก/ตั้งรหัส Owner/วันครบกำหนดแก้ไข Admin/พิมพ์ QR — ไม่มีใน Success Page) ออกมาเป็น card
   // ของตัวเองต่างหาก ไม่ปนเข้า savedDataCardHtml เพื่อไม่ให้การ์ดหลักต่างจาก Success Page
-  // 2026-12-01 — ผู้ใช้ขอเอากล่อง "หมายเหตุจากผู้รับผิดชอบ" (noteHtml) ออกจากหน้า Detail (ซ้ำซ้อน/ไม่ต้องการ
-  // แสดงตรงนี้) ไม่ลบตัวแปร noteHtml ทิ้ง (เผื่อย้อนกลับ) แค่เลิกต่อเข้า detailExtrasHtml
-  var detailExtrasHtml = '' +
-    '<div class="detail-card">' +
-    coverHtml + ownerCodeHtml + revisionDueDateHtml +
-    '<p style="margin-top:12px"><a class="btn-outline" target="_top" href="' + baseUrl + '?page=qrprint&id=' + encodeURIComponent(work.work_id) + '">พิมพ์ QR ใหม่</a></p>' +
-    '</div>';
+  // 2026-12-01 — ผู้ใช้ขอเอากล่อง "ตั้ง/รีเซ็ตรหัสผ่านเจ้าของผลงาน (Admin)" + "พิมพ์ QR ใหม่" ออกจากหน้า Detail
+  // ทั้งกล่อง (ยืนยันแล้วว่าให้ลบ 2 ปุ่มนี้ออกจากหน้า Detail ไปเลย ไม่ย้ายไปที่อื่น) ไม่ลบตัวแปร noteHtml/
+  // coverHtml/ownerCodeHtml/revisionDueDateHtml ทิ้ง (เผื่อย้อนกลับ) แค่เลิกต่อเข้า detailExtrasHtml
+  var detailExtrasHtml = '';
 
   return '' +
     '<div class="pub-compact swf-page">' +
