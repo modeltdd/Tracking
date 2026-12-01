@@ -1334,6 +1334,20 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
     auditByMainStep[n].sort(function (a, b) { return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(); });
   });
 
+  // 2026-12-01 — requirement "ปรับ Workflow Layout โดยใช้การออกแบบเดิม": เพิ่ม index ละเอียดระดับ station จริง
+  // (ไม่ใช่แค่ main step n) เพราะ field_changed เดิม ("action_date (<station_key>)"/"book_no (<station_key>)")
+  // มี station_key แม่นอยู่แล้วทุกแถว — ใช้แยกประวัติของ s8_1..s8_6/s9_1..s9_4 ออกจากกันตอน decompose เป็นแถวย่อย
+  // จริง (buildStep89StationRows_ ด้านล่าง) เป็น field เพิ่มเติมเท่านั้น ไม่แก้ auditByMainStep เดิมแม้แต่บรรทัดเดียว
+  var auditByStation = {};
+  auditRows.forEach(function (a) {
+    var m2 = /^(?:action_date|book_no) \(([^)]+)\)$/.exec(String(a.field_changed || ''));
+    if (!m2) return;
+    (auditByStation[m2[1]] = auditByStation[m2[1]] || []).push(a);
+  });
+  Object.keys(auditByStation).forEach(function (k) {
+    auditByStation[k].sort(function (a, b) { return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(); });
+  });
+
   // 2026-11-05 รอบ 2 — requirement ใหม่ "Step 2/7 ต้องแสดงผลที่เลือกต่อท้ายชื่อขั้นตอน" ต้องรู้ว่า main step
   // ไหนเป็น "จุดแตกสายจริง" (decision hub) แบบ generic ไม่ hardcode เลข step (ตรวจ code จริงก่อนแก้ — ห้ามเดา)
   // นับจำนวน active transition จริงที่ออกจาก "station เปล่า" ของแต่ละ main step จาก WorkflowTransitions เดิม
@@ -1365,6 +1379,7 @@ function buildStaffWorkflowModel_(ss, work, history, stationsMap, data, user) {
     currentStateDef: currentStateDef, eligibleTransitions: eligibleTransitions, resolvedFirstRound: resolvedFirstRound,
     allStations: allStations, mainStepNumbers: mainStepNumbers, currentMainStepNumber: currentMainStepNumber,
     auditByMainStep: auditByMainStep, branchFromCount: branchFromCount, currentStationIsTerminal: currentStationIsTerminal,
+    auditByStation: auditByStation,
   };
 }
 
@@ -1888,6 +1903,155 @@ function renderStaffWorkflowGrid_(ss, work, history, stationsMap, data, user, ba
  * "วันที่" ย้อนหลังของขั้นที่เสร็จแล้วทุกขั้น (รวม step 3/7) ผ่าน performEditStepDate_ เดิม — ทั้ง 2 กรณีสร้าง
  * AuditLog ที่ Drawer/คอลัมน์ประวัติแสดงได้จริงตามข้อ 25-27 ไม่ fabricate อะไรเพิ่ม
  */
+/**
+ * 2026-12-01 — requirement "ปรับ Workflow Layout โดยใช้การออกแบบเดิม": จัดกลุ่มแถวหลักใหม่เป็น 8 ขั้นตอนตาม Owner
+ * Timeline จริง (OWNER_REVISION_TIMELINE_STEPS_, PublicTrack.gs — Single Source of Truth เดียวกัน ไม่สร้างชุด
+ * wording ใหม่ซ้ำ) ขอบเขตของ 4 บักเก็ตหลัง (order 4-7) ตัดผ่าน "กลาง" internal main step 8/9 เดิมพอดี (เช่น
+ * order4=8.1-8.49, order5=8.5-8.59 — ดู OWNER_REVISION_TIMELINE_STEPS_) ต่างจาก main step 1-7/10 ที่แต่ละ
+ * step ยังตกอยู่ใน Owner bucket เดียวล้วนๆ (ไม่ต้องแยก) จึง decompose เฉพาะ 8/9 ให้เป็น "1 แถวต่อ station จริง"
+ * (s8_1..s8_6/s9_1..s9_4 — ทุกตัวมีอยู่จริงใน WorkflowStates ไม่ใช่ขั้นตอนย่อยที่สร้างขึ้นเอง) แทนแถวเดียวที่เดิม
+ * เลือกแสดงแค่ "รายการล่าสุดของกลุ่ม" (rep ใน renderStaffWorkflowRowsTable_)
+ *
+ * ไม่มีจุดแตกสาย/decision hub ในช่วงนี้เลย (ยืนยันจาก WORKFLOW_TRANSITIONS_SEED — s8_1..s8_6/s9_1..s9_3 มีทางออก
+ * active เดียวเสมอ, s9_4 เหลือทางออกเดียวตั้งแต่ยกเลิกการตัดสินรอบ 2 — ดู commit 8e0f72b) จึง reuse โครงสร้าง
+ * if/else ของ mode 'date_bookno' เดิม (done+rep / current+eligible=1 / current ไม่มีสิทธิ์ / skipped / pending)
+ * เป๊ะทุกประการ แค่ผูกกับ station เดียวตรงๆ (model.doneMap คีย์ด้วย station_key ตรงอยู่แล้ว ไม่ต้องหา "ล่าสุดของ
+ * กลุ่ม" อีกต่อไป) ไม่มี hubResolutionByFromStation fallback เพราะไม่มี mismatch แบบ step 2/3 เดิม (book_no ของ
+ * ทุก transition ช่วงนี้ถูกบันทึกลง to_station ของตัวเองตรงอยู่แล้วเสมอ)
+ *
+ * บันทึกสำเร็จแล้ว = read-only เหมือนขั้นตอนที่ 1 ทุกประการ (ro-value + ปุ่ม "แก้ไข" ซ่อน panel เดิม) เพราะ reuse
+ * markup เดียวกับแถว "done" เดิมเป๊ะ ไม่ได้สร้างรูปแบบใหม่
+ */
+function buildStep89StationRows_(work, model, user) {
+  var rows = [];
+  [8, 9].forEach(function (n) {
+    var stations = model.allStations
+      .filter(function (s) { return parentStepOrder_(s.station_order) === String(n); })
+      .sort(function (a, b) { return parseFloat(a.station_order) - parseFloat(b.station_order); });
+
+    stations.forEach(function (s) {
+      var state;
+      if (s.station_key === model.currentKey) state = 'current';
+      else if (model.doneMap[s.station_key]) state = 'done';
+      else if (model.skippedMainSteps[String(n)]) state = 'skipped';
+      else state = 'pending';
+
+      var orgResp = resolveResponsibleOrg_(s, work);
+      var canEditThis = model.isAdmin || (orgResp && user.organization === orgResp);
+      var dateInputHtml, bookNoCellHtml;
+
+      if (state === 'done') {
+        var rep = model.doneMap[s.station_key];
+        var isoVal = formatDateYYYYMMDD_(rep.enteredAt);
+        var editPanelId = 'swft-editpanel-' + rep.historyId;
+        var dateDisplayText = isoVal ? formatDateDDMMYYYYBuddhist_(rep.enteredAt) : '—';
+        var editToggleHtml = canEditThis
+          ? ' <button type="button" class="btn-outline swft-inline-edit-btn" data-wf-toggle="' + escapeHtml_(editPanelId) + '">แก้ไข</button>'
+          : '';
+        var inlineEditPanelHtml = '' +
+          '<div class="wf-confirm wtbl-panel swft-inline-edit-panel" id="' + escapeHtml_(editPanelId) + '">' +
+          '<div class="field"><label>วันที่ดำเนินการ</label>' +
+          '<input type="date" class="input swfg-input" form="swfg-form" name="action_date_' + escapeHtml_(rep.historyId) + '"' +
+          ' value="' + escapeHtml_(isoVal) + '" data-original="' + escapeHtml_(isoVal) + '"' + (canEditThis ? '' : ' disabled') + '></div>' +
+          '<div class="field"><label>เลขหนังสือ</label>' +
+          '<input type="text" class="input swfg-input" form="swfg-form" name="book_no_' + escapeHtml_(rep.historyId) + '"' +
+          ' value="' + escapeHtml_(rep.bookNo || '') + '" data-original="' + escapeHtml_(rep.bookNo || '') + '"' + (canEditThis ? '' : ' disabled') + '></div>' +
+          '</div>';
+        dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + editToggleHtml + inlineEditPanelHtml;
+        bookNoCellHtml = '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>';
+      } else if (state === 'current' && model.eligibleTransitions.length === 1) {
+        dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="transition_date" value="" data-original="" placeholder="เลือกวันที่" required>' +
+          '<input type="hidden" form="swfg-form" name="transition_id" value="' + escapeHtml_(model.eligibleTransitions[0].transition_id) + '">';
+        bookNoCellHtml = '<input type="text" class="input swfg-input" form="swfg-form" name="book_no" value="" data-original="" placeholder="เลขหนังสือ" required>';
+      } else if (state === 'current') { // เคสขอบ (ไม่มีสิทธิ์/ไม่มี transition active) — กันไว้ ไม่ควรเกิดจริง
+        dateInputHtml = '<input type="date" class="input swfg-input" value="" disabled placeholder="ไม่มีสิทธิ์">';
+        bookNoCellHtml = '<input type="text" class="input swfg-input" value="" disabled placeholder="ไม่มีสิทธิ์">';
+      } else if (state === 'skipped') {
+        dateInputHtml = '<input type="date" class="input swfg-input" value="" disabled>';
+        bookNoCellHtml = '<input type="text" class="input swfg-input" value="" disabled>';
+      } else { // pending
+        dateInputHtml = '<input type="date" class="input swfg-input" value="" disabled placeholder="เลือกวันที่">';
+        bookNoCellHtml = '<input type="text" class="input swfg-input" value="" disabled placeholder="เลขหนังสือ">';
+      }
+
+      var auditList = model.auditByStation[s.station_key] || [];
+      var historyCellHtml = auditList.length > 0 ? ('มี ' + auditList.length + ' รายการ') : 'ไม่มี';
+      var detailBtnHtml = '';
+      var inspectRowHtml = '';
+      if (auditList.length > 0) {
+        var panelId = 'swft-stpanel-' + s.station_key;
+        detailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + escapeHtml_(panelId) + '"' +
+          ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>';
+        var itemsHtml = auditList.map(function (a) {
+          return '<div class="swft-drawer-item">' +
+            '<div class="swft-drawer-time">' + formatDateTimeThBuddhist_(a.timestamp) + '</div>' +
+            '<div class="swft-drawer-row"><span class="swft-drawer-k">ผู้แก้ไข</span><span class="swft-drawer-v">' + escapeHtml_(a.user_email) + '</span></div>' +
+            '<div class="swft-drawer-row"><span class="swft-drawer-k">รายการ</span><span class="swft-drawer-v">' + escapeHtml_(swftAuditFieldLabel_(a.field_changed)) + '</span></div>' +
+            '<div class="swft-drawer-row"><span class="swft-drawer-k">เดิม</span><span class="swft-drawer-old">' + escapeHtml_(a.old_value || '-') + '</span></div>' +
+            '<div class="swft-drawer-row"><span class="swft-drawer-k">ใหม่</span><span class="swft-drawer-new">' + escapeHtml_(a.new_value || '-') + '</span></div>' +
+            '</div>';
+        }).join('');
+        inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + escapeHtml_(panelId) + '"><td colspan="7">' + itemsHtml + '</td></tr>';
+      }
+
+      rows.push({
+        order: parseFloat(s.station_order), state: state,
+        label: splitStationNameDesc_(s.station_name).main,
+        resultCellHtml: '-', dateInputHtml: dateInputHtml, bookNoCellHtml: bookNoCellHtml,
+        historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, inspectRowHtml: inspectRowHtml,
+      });
+    });
+  });
+  return rows;
+}
+
+/**
+ * 2026-12-01 — toggle "ลูกศรเปิด-หุบ" ของแถวหลัก (8 ขั้นตอนตาม Owner Timeline, data-wfg-toggle) ต่าง
+ * STAFF_WORKFLOW_TOGGLE_SCRIPT_ เดิมโดยตั้งใจ (เดิมเป็น accordion — closeAll() ปิดของเก่าก่อนเปิดใหม่เสมอ ขัดกับ
+ * requirement ข้อ 3 "เปิดหลายขั้นตอนพร้อมกันได้" ตรงๆ) จึงเขียนสคริปต์ชุดใหม่แยกต่างหาก ไม่แก้/ไม่ใช้ร่วมของเดิม
+ * เลย — เก็บสถานะเปิด/หุบไว้ใน localStorage ต่องาน (คีย์จาก work_id ที่อ่านจาก DOM input ของฟอร์มเดิมตรงๆ ไม่ฝัง
+ * ค่าแบบ dynamic ลง inline script เพื่อตัดความเสี่ยง injection ทิ้งไปเลย) ให้ "ไม่หุบอัตโนมัติหลังบันทึก" เป็นจริง
+ * (ข้อ 5 — ฟอร์มเดิม POST เต็มหน้าเสมอ, DOM สร้างใหม่ทุกครั้ง client state ปกติหายหมด ต้องพึ่ง localStorage ข้าม
+ * การโหลดหน้า) ขั้นตอนหลักที่เป็น "ปัจจุบัน" ถูกบังคับเปิดเสมอทุกครั้งที่โหลดหน้า (เพิ่มเข้า set ที่อ่านมา ไม่ได้
+ * แทนที่) ส่วน panel ประวัติย่อยภายใน (.wtbl-panel, data-wfg-detail) ถูกบังคับปิดเฉพาะตอนหุบขั้นตอนหลักเท่านั้น
+ * (ไม่บังคับเปิดตามขั้นตอนหลัก — ต้องกดปุ่ม "ดูรายละเอียด" ของตัวเองเสมอ ไม่ปนกับ STAFF_WORKFLOW_TOGGLE_SCRIPT_)
+ */
+var SWFT_GROUP_TOGGLE_SCRIPT_ = '' +
+  '<script>' +
+  'document.addEventListener("DOMContentLoaded", function () {' +
+  'var wfIdInput = document.querySelector("#swfg-form input[name=work_id]");' +
+  'var storageKey = "wfg_open_" + (wfIdInput ? wfIdInput.value : "default");' +
+  'var openSet = [];' +
+  'try { var raw = localStorage.getItem(storageKey); openSet = raw ? JSON.parse(raw) : []; } catch (e) { openSet = []; }' +
+  'var currentGroup = null;' +
+  'var currentRow = document.querySelector(".swft-group-row.swft-row-current");' +
+  'if (currentRow) { var cs = currentRow.getAttribute("data-step"); if (cs) { currentGroup = "wfg-" + cs; } }' +
+  'if (currentGroup && openSet.indexOf(currentGroup) === -1) { openSet.push(currentGroup); }' +
+  'function persist() { try { localStorage.setItem(storageKey, JSON.stringify(openSet)); } catch (e) {} }' +
+  'function applyState() {' +
+  'document.querySelectorAll("[data-wfg-toggle]").forEach(function (btn) {' +
+  'var gid = btn.getAttribute("data-wfg-toggle");' +
+  'var isOpen = openSet.indexOf(gid) !== -1;' +
+  'btn.setAttribute("aria-expanded", isOpen ? "true" : "false");' +
+  'btn.innerHTML = isOpen ? "ซ่อนรายละเอียด &#9652;" : "รายละเอียด &#9662;";' +
+  'document.querySelectorAll("[data-wfg-member=\\"" + gid + "\\"]").forEach(function (row) { row.style.display = isOpen ? "table-row" : "none"; });' +
+  'if (!isOpen) { document.querySelectorAll("[data-wfg-detail=\\"" + gid + "\\"]").forEach(function (row) { row.style.display = "none"; }); }' +
+  '});' +
+  '}' +
+  'applyState();' +
+  'persist();' +
+  'document.querySelectorAll("[data-wfg-toggle]").forEach(function (btn) {' +
+  'btn.addEventListener("click", function () {' +
+  'var gid = btn.getAttribute("data-wfg-toggle");' +
+  'var idx = openSet.indexOf(gid);' +
+  'if (idx === -1) { openSet.push(gid); } else { openSet.splice(idx, 1); }' +
+  'persist();' +
+  'applyState();' +
+  '});' +
+  '});' +
+  '});' +
+  '</script>';
+
 function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, user, baseUrl, stepErrors, stepPrevValues, model, returnTo) {
   stepPrevValues = stepPrevValues || {};
   var isAdmin = model.isAdmin;
@@ -2238,102 +2402,115 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     };
   });
 
-  // 2026-11-26 — requirement "UI Consolidation" PART B/D/F: ประกอบแถวจริงที่แสดงบนจอจาก DISPLAY_STEP_CONFIG_
-  // (Constants.gs) โดยอ่านผลที่คำนวณไว้แล้วของแต่ละ internal step (internalRowsByN) ไม่คำนวณ state/permission/
-  // ข้อมูลใดๆ ซ้ำเลย — แถวปกติ (internalCodes 1 ตัว) = ใช้ค่าของ internal row นั้นตรงๆ ทุกประการเหมือนเดิมทุกจุด
-  // แถวรวม (internalCodes หลายตัว, ตอนนี้มีแค่ step 2+3) = เลือกใช้ข้อมูลจาก internal row "ที่ active อยู่จริง"
-  // (C4: ยังไม่ตัดสิน -> โชว์ของ step 2 เอง (decision hub ไม่มีวันที่) / ตัดสินแล้ว -> โชว์ของ step 3 (วันที่+
-  // เลขหนังสือส่งเลขา/ส่งคืน) — resultCellHtml ใช้ของ step 2 เสมอ เพราะ badge ผลตรวจสอบ+ปุ่มแก้ไขอยู่ที่นั่นแล้ว
-  // ตาม PART A1 ประวัติ (F1) รวม 2 แหล่ง: inspection events ของ step 2 (รอบตรวจสอบ) + AuditLog ของ step 3
-  // (แก้ไขวันที่/เลขหนังสือย้อนหลัง) ไม่นับซ้ำกันเพราะเป็นคนละ field_changed/คนละแหล่งข้อมูลจริง
-  DISPLAY_STEP_CONFIG_.forEach(function (dispStep) {
-    var hubCode = dispStep.hubCode || dispStep.internalCodes[0];
-    var hubRow = internalRowsByN[hubCode];
-    if (!hubRow) return; // station กลุ่มนี้ไม่มีอยู่จริงในระบบ (ไม่ควรเกิด) — ข้ามอย่างปลอดภัย ไม่ render แถวว่าง
+  // 2026-12-01 — requirement "ปรับ Workflow Layout โดยใช้การออกแบบเดิม": แทนที่การประกอบแถวจาก DISPLAY_STEP_CONFIG_
+  // เดิม (9 แถว, เก็บไว้ในไฟล์ไม่ลบทิ้งตามธรรมเนียมโปรเจกต์ — เลิกใช้ที่นี่เท่านั้น) ด้วยการจัดกลุ่มเป็น 8 ขั้นตอน
+  // หลักตาม Owner Timeline จริง (OWNER_REVISION_TIMELINE_STEPS_/resolveOwnerStep_, PublicTrack.gs — ใช้ตรงๆ
+  // ไม่สร้างชุด wording/logic คำนวณ step ปัจจุบันใหม่ซ้ำ) แถวหลัก (bold) = 1 ต่อ Owner bucket เสมอ ค่าเริ่มต้นหุบ
+  // ขั้นตอนย่อยทั้งหมด (ข้อ 3) แถวย่อย (ปกติ, เยื้อง 48px ข้อ 2) = internalRowsByN[n] เดิมเป๊ะสำหรับ n ที่อยู่ใน
+  // Owner bucket เดียวล้วนๆ (1,2,3,4,5,6,7,10) และ buildStep89StationRows_ (ด้านบน) สำหรับ n=8/9 ที่ Owner
+  // bucket ตัดขวางกลาง — ไม่คำนวณ state/permission ซ้ำแม้แต่จุดเดียว อ่านจากที่มีอยู่แล้วทั้งหมด
+  var step89Rows = buildStep89StationRows_(work, model, user);
+  var ownerBuckets = OWNER_REVISION_TIMELINE_STEPS_.map(function (r) {
+    return { order: r.order, label: r.label, subRows: [] };
+  });
 
-    var lastCode = dispStep.internalCodes[dispStep.internalCodes.length - 1];
-    var lastRow = internalRowsByN[lastCode] || hubRow;
-    // แถวแทนตัว (representative) ของกลุ่ม: ถ้า hub (step แรกของกลุ่ม) ยังเป็น 'current' = ยังไม่ตัดสิน ใช้ของ hub
-    // เอง ถ้า hub 'done'/อื่นแล้ว (ตัดสินแล้ว) ใช้ของ internal step สุดท้ายที่มีจริง (step 3 สำหรับ step 2+3)
-    var activeRow = (dispStep.internalCodes.length > 1 && hubRow.state !== 'current') ? lastRow : hubRow;
+  model.mainStepNumbers.forEach(function (n) {
+    if (n === 8 || n === 9) return; // decompose แยกด้านล่างแทน (ดู step89Rows)
+    var row = internalRowsByN[n];
+    if (!row) return;
 
-    // 2026-11-26 — requirement "ยกเลิกการตัดสินผ่าน/ไม่ผ่านรอบ 2 ทั้งหมด" (ผู้ใช้ยืนยัน): เดิมมี redirect ฟอร์ม
-    // ตัดสินใจรอบ 2 จาก Display Step 8 มาโผล่ที่ Display Step 6 แทน (ดู migrateDisableSecondRoundFailOption,
-    // Setup.gs) — ตอนนี้ s9_4 มี active transition เดียว (s9_4_s10_pass) ไม่มีตัวเลือกให้ตัดสินอีกแล้ว เดินหน้า
-    // 6->7->8->9 ตรงๆ ไม่ย้อนกลับ จึงตัด redirect ออก (Display Step 8 แสดงฟอร์ม/ข้อมูลของตัวเองตามกลไกเดิมปกติ)
-    // ไม่ลบ activeRow ตัวแปรทิ้ง ยังใช้ของ hub/lastRow ตรงๆ ตามปกติเหมือนทุก Display Step อื่น
+    var resultCellHtml = row.resultCellHtml;
+    var historyCellHtml = row.historyCellHtml;
+    var detailBtnHtml = row.detailBtnHtml;
+    var inspectRowHtml = row.inspectRowHtml;
 
-    // 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" PART 7 "ตารางหลักให้แสดงผลล่าสุด": เมื่อรอบที่ 2
-    // resolve แล้ว (work.evaluation_result='ผ่าน'/'ไม่ผ่าน' จริง) ให้ Display Step 6 โชว์ผลรอบ 2 แทนผลรอบ 1
-    // (hubRow.resultCellHtml เดิมรู้แค่ผลรอบ 1 เท่านั้น เพราะคำนวณจาก bare s7 hub ตัวเดียว) ไม่กระทบ step อื่น
-    var displayResultCellHtml = hubRow.resultCellHtml;
-    if (dispStep.displayOrder === 6) {
+    // 2026-12-01 — ย้าย override เดิมของ Display Step 6 (= internal n=7 ตัวเดียวเป๊ะ — ดู DISPLAY_STEP_CONFIG_
+    // ที่เก็บไว้: { displayOrder: 6, internalCodes: [7] }) มาผูกกับ n===7 ตรงๆ แทน dispStep.displayOrder ที่ไม่มี
+    // อีกต่อไปในโครงสร้างใหม่ ไม่เปลี่ยน logic ภายในแม้แต่บรรทัดเดียว (PART 7/PART G เดิมทุกประการ)
+    if (n === 7) {
       var round2Resolved = history.some(function (h) { return h.action === 'transition' && h.from_station === 's9_4'; });
       if (round2Resolved && (work.evaluation_result === 'ผ่าน' || work.evaluation_result === 'ไม่ผ่าน')) {
         var tone2 = work.evaluation_result === 'ผ่าน' ? 'step2pass' : 'step2fail';
-        displayResultCellHtml = '<span class="swft-result-badge swft-result-badge-' + tone2 + '">' + escapeHtml_(work.evaluation_result) + '</span>';
+        resultCellHtml = '<span class="swft-result-badge swft-result-badge-' + tone2 + '">' + escapeHtml_(work.evaluation_result) + '</span>';
       }
-    }
-
-    var isIndented = !!(hubRow.stepCfg && hubRow.stepCfg.indentLevel);
-    var stepNameHtml = '<span class="swft-step-icon">' + staffStepIcon_(hubRow.label) + '</span>' +
-      '<span class="swft-step-name">' + escapeHtml_(hubRow.label) + '</span>';
-
-    // PART F1 — รวมประวัติจาก 2 แหล่งเฉพาะแถวที่รวม step หลายตัว (เช่น step 2+3): inspection events (เดิมของ
-    // step 2, from_station='s2') + AuditLog แก้ไขวันที่/เลขหนังสือของ step 3 (lastRow.auditList ถ้าต่าง row กัน)
-    var mergedHistoryCellHtml = hubRow.historyCellHtml;
-    var mergedDetailBtnHtml = hubRow.detailBtnHtml;
-    var mergedInspectRowHtml = hubRow.inspectRowHtml;
-    if (dispStep.internalCodes.length > 1 && lastRow !== hubRow && lastRow.auditList && lastRow.auditList.length) {
-      var editCount = lastRow.auditList.length;
-      var inspectCount = (hubRow.historyCellHtml.indexOf('มี ') === 0) ? parseInt(hubRow.historyCellHtml.replace(/\D/g, ''), 10) || 0 : 0;
-      var combinedCount = inspectCount + editCount;
-      mergedHistoryCellHtml = 'มี ' + combinedCount + ' รายการ';
-      var editItemsHtml = '<div class="swft-inspect-title">การแก้ไขวันที่/เลขหนังสือ</div>' + lastRow.auditList.map(function (a) {
-        return '<div class="swft-drawer-item">' +
-          '<div class="swft-drawer-time">' + formatDateTimeThBuddhist_(a.timestamp) + '</div>' +
-          '<div class="swft-drawer-row"><span class="swft-drawer-k">ผู้แก้ไข</span><span class="swft-drawer-v">' + escapeHtml_(a.user_email) + '</span></div>' +
-          '<div class="swft-drawer-row"><span class="swft-drawer-k">รายการ</span><span class="swft-drawer-v">' + escapeHtml_(swftAuditFieldLabel_(a.field_changed)) + '</span></div>' +
-          '<div class="swft-drawer-row"><span class="swft-drawer-k">เดิม</span><span class="swft-drawer-old">' + escapeHtml_(a.old_value || '-') + '</span></div>' +
-          '<div class="swft-drawer-row"><span class="swft-drawer-k">ใหม่</span><span class="swft-drawer-new">' + escapeHtml_(a.new_value || '-') + '</span></div>' +
-          '</div>';
-      }).join('');
-      var mergedInspectPanelId = 'swft-inspect-panel-' + dispStep.displayOrder;
-      mergedDetailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + mergedInspectPanelId + '"' +
-        ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>';
-      var innerPanelHtml = mergedInspectRowHtml
-        ? mergedInspectRowHtml.replace(/^<tr[^>]*><td colspan="7">/, '').replace(/<\/td><\/tr>$/, '')
-        : '';
-      mergedInspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + mergedInspectPanelId + '">' +
-        '<td colspan="7">' + innerPanelHtml + editItemsHtml + '</td></tr>';
-    } else if (dispStep.displayOrder === 6) {
-      // 2026-11-26 — requirement "FINAL WORKFLOW Step 6-9" PART G: ประวัติผลการพิจารณา (สูงสุด 2 รอบ ตามที่
-      // ยืนยัน) แยกจาก AuditLog เดิมของ step 7 (G4 "ห้ามนับเหตุการณ์เดียวกันซ้ำจากหลายแหล่ง") — ใช้
-      // buildConsiderationEvents_ ใหม่ (StatusHistory เดิม, ไม่ใช่ field ใหม่) แทนที่ auditByMainStep ไปเลย
-      // สำหรับแถวนี้เท่านั้น (step อื่นยังใช้กติกาเดิมทั้งหมด)
       var considerationEvents = buildConsiderationEvents_(history, work);
       if (considerationEvents.length) {
-        mergedHistoryCellHtml = 'มี ' + considerationEvents.length + ' รายการ';
+        historyCellHtml = 'มี ' + considerationEvents.length + ' รายการ';
         var considerationPanelId = 'swft-consider-panel-6';
-        mergedDetailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + considerationPanelId + '"' +
+        detailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + considerationPanelId + '"' +
           ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>';
-        mergedInspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + considerationPanelId + '">' +
+        inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + considerationPanelId + '">' +
           '<td colspan="7">' + renderConsiderationHistoryPanel_(considerationEvents) + '</td></tr>';
       } else {
-        mergedHistoryCellHtml = 'ไม่มี';
-        mergedDetailBtnHtml = '';
+        historyCellHtml = 'ไม่มี';
+        detailBtnHtml = '';
       }
     }
 
-    rowsHtml += '<tr class="swft-row swft-row-' + activeRow.state + '" data-step="' + dispStep.displayOrder + '">' +
-      '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + activeRow.badgeTone + '">' + dispStep.displayOrder + '</span></td>' +
-      '<td class="swft-col-step"><div class="swft-step-cell' + (isIndented ? ' workflow-step-indent' : '') + '">' + stepNameHtml + '</div></td>' +
-      '<td class="swft-col-result">' + displayResultCellHtml + '</td>' +
-      '<td class="swft-col-date">' + activeRow.dateInputHtml + '</td>' +
-      '<td class="swft-col-bookno">' + activeRow.bookNoCellHtml + '</td>' +
-      '<td class="swft-col-history">' + mergedHistoryCellHtml + '</td>' +
-      '<td class="swft-col-detail">' + mergedDetailBtnHtml + '</td>' +
-      '</tr>' + mergedInspectRowHtml;
+    var bucketIdx = resolveOwnerStep_(n) - 1;
+    if (bucketIdx < 0 || bucketIdx >= ownerBuckets.length) return; // เคสขอบ ไม่ควรเกิดจริง — กันไว้
+    ownerBuckets[bucketIdx].subRows.push({
+      state: row.state, label: row.label, resultCellHtml: resultCellHtml,
+      dateInputHtml: row.dateInputHtml, bookNoCellHtml: row.bookNoCellHtml,
+      historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, inspectRowHtml: inspectRowHtml,
+    });
+  });
+
+  step89Rows.forEach(function (sr) {
+    var bucketIdx = resolveOwnerStep_(sr.order) - 1;
+    if (bucketIdx < 0 || bucketIdx >= ownerBuckets.length) return;
+    ownerBuckets[bucketIdx].subRows.push(sr);
+  });
+
+  // isPassFailRoute — model.skippedMainSteps['8']/['9'] เดิมคือสัญญาณเดียวกันที่ Owner Timeline ใช้ชี้ bucket 4-7
+  // ว่า "ไม่ใช้ในกรณีนี้" (ดู buildOwnerRevisionTimeline_, PublicTrack.gs) — ใช้ตรงๆ ไม่สร้างเงื่อนไขใหม่
+  //
+  // 2026-12-01 — สถานะของแถวหลัก (bold) อนุมานจากสถานะของแถวย่อยจริงที่ "ประกอบไว้แล้ว" ข้างบน (sub-row state
+  // ที่ reuse internalRowsByN/buildStep89StationRows_ เดิมเป๊ะ) ไม่คำนวณ current/done ซ้ำจาก station_order เอง
+  // เพราะต้องรองรับเคสขอบ s10 (PART F เดิม "currentStationIsTerminal" — current_station_key ค้างที่ s10 ตลอดไป
+  // แต่ถือเป็น 'done' แล้วจริงเมื่อไม่มี transition ออกเลย) การอนุมานจาก sub-row ที่คำนวณถูกอยู่แล้วให้ผลถูกต้อง
+  // โดยอัตโนมัติทุกเคส ไม่ต้อง duplicate เงื่อนไข terminal นั้นซ้ำอีกชุด
+  var isPassFailRoute = !!(model.skippedMainSteps['8'] && model.skippedMainSteps['9']);
+
+  ownerBuckets.forEach(function (bucket) {
+    var bucketSkipped = isPassFailRoute && bucket.order >= 4 && bucket.order <= 7;
+    var bucketState;
+    if (bucketSkipped) {
+      bucketState = 'skipped';
+    } else {
+      var anyCurrent = bucket.subRows.some(function (sr) { return sr.state === 'current'; });
+      var allDone = bucket.subRows.length > 0 && bucket.subRows.every(function (sr) { return sr.state === 'done'; });
+      bucketState = anyCurrent ? 'current' : (allDone ? 'done' : 'pending');
+    }
+    var badgeTone = bucketState === 'skipped' ? 'skip' : bucketState;
+    var groupId = 'wfg-' + bucket.order;
+    var hasSubRows = bucket.subRows.length > 0;
+
+    rowsHtml += '<tr class="swft-row swft-group-row swft-row-' + bucketState + '" data-step="' + bucket.order + '">' +
+      '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + badgeTone + '">' + bucket.order + '</span></td>' +
+      '<td class="swft-col-step"><div class="swft-step-cell"><span class="swft-step-icon">' + staffStepIcon_(bucket.label) + '</span>' +
+      '<strong class="swft-step-name">' + escapeHtml_(bucket.label) + '</strong></div></td>' +
+      '<td class="swft-col-result">-</td>' +
+      '<td class="swft-col-date">-</td>' +
+      '<td class="swft-col-bookno">-</td>' +
+      '<td class="swft-col-history">-</td>' +
+      '<td class="swft-col-detail">' +
+      (hasSubRows ? '<button type="button" class="swft-group-toggle-btn" data-wfg-toggle="' + groupId + '" aria-expanded="false">รายละเอียด &#9662;</button>' : '') +
+      '</td></tr>';
+
+    bucket.subRows.forEach(function (sub) {
+      rowsHtml += '<tr class="swft-row swft-subrow swft-row-' + sub.state + '" data-wfg-member="' + groupId + '" style="display:none">' +
+        '<td class="swft-col-order"></td>' +
+        '<td class="swft-col-step"><div class="swft-step-cell swft-subrow-indent"><span class="swft-step-icon">' + staffStepIcon_(sub.label) + '</span>' +
+        '<span class="swft-step-name">' + escapeHtml_(sub.label) + '</span></div></td>' +
+        '<td class="swft-col-result">' + sub.resultCellHtml + '</td>' +
+        '<td class="swft-col-date">' + sub.dateInputHtml + '</td>' +
+        '<td class="swft-col-bookno">' + sub.bookNoCellHtml + '</td>' +
+        '<td class="swft-col-history">' + sub.historyCellHtml + '</td>' +
+        '<td class="swft-col-detail">' + sub.detailBtnHtml + '</td>' +
+        '</tr>' +
+        (sub.inspectRowHtml ? sub.inspectRowHtml.replace(/^<tr /, '<tr data-wfg-detail="' + groupId + '" ') : '');
+    });
   });
 
   var drawerShellHtml = '' +
@@ -2363,7 +2540,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     '</form>' +
     templatesHtml + drawerShellHtml +
     '</div>' +
-    SWFT_DIRTY_SCRIPT_ + SWFT_DRAWER_SCRIPT_ + STAFF_CHECKBOX_SCRIPT_;
+    SWFT_DIRTY_SCRIPT_ + SWFT_DRAWER_SCRIPT_ + STAFF_CHECKBOX_SCRIPT_ + SWFT_GROUP_TOGGLE_SCRIPT_;
 }
 
 /**
@@ -5680,6 +5857,16 @@ PUBLIC_CSS_ += '' +
   // เพราะ .workflow-step-indent ใส่แค่ที่ div.swft-step-cell เท่านั้น ไม่กระทบ td อื่นเลย) 24px desktop ตามที่ระบุ
   '.workflow-step-indent{padding-left:24px;}' +
   '@media (max-width:640px){.workflow-step-indent{padding-left:14px;}}' +
+  // 2026-12-01 — requirement "ปรับ Workflow Layout โดยใช้การออกแบบเดิม" ข้อ 2: เยื้องชื่อขั้นตอนย่อย (แถวที่ไม่ใช่
+  // 1 ใน 8 ขั้นตอนหลัก) เข้าไป 3 Tab = 48px ตามที่ระบุเป๊ะ ต่างจาก .workflow-step-indent เดิม (24px, เฉพาะ
+  // checkbox step 4-6) จึงแยกคลาสใหม่ ไม่ใช้ร่วม/ไม่แก้ของเดิม
+  '.swft-subrow-indent{padding-left:48px;}' +
+  '@media (max-width:640px){.swft-subrow-indent{padding-left:24px;}}' +
+  // ปุ่มลูกศรเปิด-หุบขั้นตอนย่อยของแถวหลัก (ข้อ 3, data-wfg-toggle/SWFT_GROUP_TOGGLE_SCRIPT_) — outline เล็ก กระชับ
+  // สไตล์เดียวกับ .swft-detail-btn เดิมแต่ไม่ใช้คลาสเดียวกันตรงๆ (ปุ่มนี้ไม่เปิด Drawer/panel แบบปุ่มดูรายละเอียด)
+  '.swft-group-toggle-btn{background:none;border:1px solid var(--border);border-radius:8px;padding:4px 10px;' +
+  'font-size:.72rem;color:var(--navy);cursor:pointer;white-space:nowrap;}' +
+  '.swft-group-toggle-btn:hover{background:#eef3f6;}' +
   '.swft-step-icon{flex-shrink:0;font-size:.9rem;}' +
   '.swft-step-name{color:var(--text);line-height:1.35;}' +
   // 2026-11-05 รอบ 3 — requirement ใหม่ คอลัมน์แยก "ผลการเลือก / รายละเอียด" (เดิมต่อท้ายชื่อขั้นตอนในคอลัมน์
