@@ -1949,14 +1949,18 @@ function buildStep89StationRows_(work, model, user) {
       var orgResp = resolveResponsibleOrg_(s, work);
       var canEditThis = model.isAdmin || (orgResp && user.organization === orgResp);
       var dateInputHtml, bookNoCellHtml;
+      // 2026-12-02 — requirement "Compact Workflow Row Layout" ข้อ 4: ปุ่ม "แก้ไข" ย้ายออกจากใต้วันที่ดำเนินการ
+      // ไปเป็นไอคอนดินสอในคอลัมน์ "ดูรายละเอียด" ร่วมกับไอคอนประวัติ (editBtnHtml เก็บแยกไว้ ใส่ลง rows.push
+      // ด้านล่าง — Panel/Handler/Permission เดิมไม่เปลี่ยนเลย แค่ย้ายตำแหน่งปุ่ม trigger)
+      var editBtnHtml = '';
 
       if (state === 'done') {
         var rep = model.doneMap[s.station_key];
         var isoVal = formatDateYYYYMMDD_(rep.enteredAt);
         var editPanelId = 'swft-editpanel-' + rep.historyId;
         var dateDisplayText = isoVal ? formatDateDDMMYYYYBuddhist_(rep.enteredAt) : '—';
-        var editToggleHtml = canEditThis
-          ? ' <button type="button" class="btn-outline swft-inline-edit-btn" data-wf-toggle="' + escapeHtml_(editPanelId) + '">แก้ไข</button>'
+        editBtnHtml = canEditThis
+          ? '<button type="button" class="swft-icon-btn swft-edit-icon-btn" data-wf-toggle="' + escapeHtml_(editPanelId) + '" aria-label="แก้ไขข้อมูล" title="แก้ไขข้อมูล" aria-expanded="false">&#9999;</button>'
           : '';
         var inlineEditPanelHtml = '' +
           '<div class="wf-confirm wtbl-panel swft-inline-edit-panel" id="' + escapeHtml_(editPanelId) + '">' +
@@ -1967,7 +1971,7 @@ function buildStep89StationRows_(work, model, user) {
           '<input type="text" class="input swfg-input" form="swfg-form" name="book_no_' + escapeHtml_(rep.historyId) + '"' +
           ' value="' + escapeHtml_(rep.bookNo || '') + '" data-original="' + escapeHtml_(rep.bookNo || '') + '"' + (canEditThis ? '' : ' disabled') + '></div>' +
           '</div>';
-        dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + editToggleHtml + inlineEditPanelHtml;
+        dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + inlineEditPanelHtml;
         bookNoCellHtml = '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>';
       } else if (state === 'current' && model.eligibleTransitions.length === 1) {
         dateInputHtml = '<input type="date" class="input swfg-input" form="swfg-form" name="transition_date" value="" data-original="" placeholder="เลือกวันที่" required>' +
@@ -1990,8 +1994,8 @@ function buildStep89StationRows_(work, model, user) {
       var inspectRowHtml = '';
       if (auditList.length > 0) {
         var panelId = 'swft-stpanel-' + s.station_key;
-        detailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + escapeHtml_(panelId) + '"' +
-          ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>';
+        detailBtnHtml = '<button type="button" class="swft-icon-btn swft-history-icon-btn" data-wf-toggle="' + escapeHtml_(panelId) + '"' +
+          ' aria-label="ดูประวัติการบันทึกข้อมูล" title="ดูประวัติการบันทึกข้อมูล" aria-expanded="false">&#128220;</button>';
         var itemsHtml = auditList.map(function (a) {
           return '<div class="swft-drawer-item">' +
             '<div class="swft-drawer-time">' + formatDateTimeThBuddhist_(a.timestamp) + '</div>' +
@@ -2008,7 +2012,7 @@ function buildStep89StationRows_(work, model, user) {
         order: parseFloat(s.station_order), state: state,
         label: splitStationNameDesc_(s.station_name).main,
         resultCellHtml: '-', dateInputHtml: dateInputHtml, bookNoCellHtml: bookNoCellHtml,
-        historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, inspectRowHtml: inspectRowHtml,
+        historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, editBtnHtml: editBtnHtml, inspectRowHtml: inspectRowHtml,
       });
     });
   });
@@ -2043,16 +2047,18 @@ var SWFT_GROUP_TOGGLE_SCRIPT_ = '' +
   'var gid = btn.getAttribute("data-wfg-toggle");' +
   'var isOpen = openSet.indexOf(gid) !== -1;' +
   'btn.setAttribute("aria-expanded", isOpen ? "true" : "false");' +
-  'btn.innerHTML = isOpen ? "ซ่อนรายละเอียด &#9652;" : "รายละเอียด &#9662;";' +
   'document.querySelectorAll("[data-wfg-member=\\"" + gid + "\\"]").forEach(function (row) { row.style.display = isOpen ? "table-row" : "none"; });' +
   'if (!isOpen) { document.querySelectorAll("[data-wfg-detail=\\"" + gid + "\\"]").forEach(function (row) { row.style.display = "none"; }); }' +
   '});' +
   '}' +
   'applyState();' +
   'persist();' +
-  'document.querySelectorAll("[data-wfg-toggle]").forEach(function (btn) {' +
-  'btn.addEventListener("click", function () {' +
-  'var gid = btn.getAttribute("data-wfg-toggle");' +
+  // 2026-12-02 — requirement "Compact Workflow Row Layout" ข้อ 2 "กดแถวหลักเพื่อเปิดและหุบได้": ผูก listener ไว้
+  // ที่ <tr class="swft-group-row-clickable"> ทั้งแถวแทนปุ่มลูกศรอย่างเดียว (คลิกปุ่มก็ bubble ขึ้นมาโดน listener
+  // เดียวกันนี้พอดี ไม่ต้องมี listener ซ้ำ 2 ชุด/ไม่ toggle ซ้อนกัน)
+  'document.querySelectorAll(".swft-group-row-clickable").forEach(function (row) {' +
+  'row.addEventListener("click", function () {' +
+  'var gid = "wfg-" + row.getAttribute("data-step");' +
   'var idx = openSet.indexOf(gid);' +
   'if (idx === -1) { openSet.push(gid); } else { openSet.splice(idx, 1); }' +
   'persist();' +
@@ -2223,6 +2229,9 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
 
     var dateInputHtml;
     var bookNoCellHtml;
+    // 2026-12-02 — requirement "Compact Workflow Row Layout" ข้อ 4: ปุ่ม "แก้ไข" ของแถว done ย้ายเป็นไอคอนดินสอ
+    // ไปรวมกับไอคอนประวัติที่คอลัมน์ "ดูรายละเอียด" (เก็บไว้ที่นี่ ใส่ลง internalRowsByN ด้านล่าง)
+    var editBtnHtml = '';
 
     if (isReadonlyRegister) {
       // Step 1 — ข้อมูลมาจากหน้า Register ตรงๆ (Works.admin_received_date/forwarding_book_no) ห้ามให้กรอกซ้ำ
@@ -2272,8 +2281,8 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         // Function") แค่ไม่ render ปุ่ม+พาเนลของ Step 3 โดยเฉพาะ (n===3) ขั้นตอนอื่น (7/8/9/10) ที่ใช้ branch
         // เดียวกันนี้ไม่ถูกกระทบ ยังมีปุ่มแก้ไขตามเดิมทุกประการ
         var showInlineEdit = n !== 3;
-        var editToggleHtml = (showInlineEdit && canEditThis)
-          ? ' <button type="button" class="btn-outline swft-inline-edit-btn" data-wf-toggle="' + escapeHtml_(editPanelId) + '">แก้ไข</button>'
+        editBtnHtml = (showInlineEdit && canEditThis)
+          ? '<button type="button" class="swft-icon-btn swft-edit-icon-btn" data-wf-toggle="' + escapeHtml_(editPanelId) + '" aria-label="แก้ไขข้อมูล" title="แก้ไขข้อมูล" aria-expanded="false">&#9999;</button>'
           : '';
         var inlineEditPanelHtml = !showInlineEdit ? '' : ('' +
           '<div class="wf-confirm wtbl-panel swft-inline-edit-panel" id="' + escapeHtml_(editPanelId) + '">' +
@@ -2293,7 +2302,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
             '<input type="date" class="input swfg-input" form="swfg-form" name="revision_due_date_' + escapeHtml_(rep.historyId) + '"' +
             ' value="' + escapeHtml_(formatDateYYYYMMDD_(work.revision_due_date)) + '" data-original="' + escapeHtml_(formatDateYYYYMMDD_(work.revision_due_date)) + '"' + (canEditThis ? '' : ' disabled') + '></div>' : '') +
           '</div>');
-        dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + editToggleHtml + inlineEditPanelHtml;
+        dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + inlineEditPanelHtml;
         // 2026-11-26 — B9 "ข้อมูลเดิมที่เลขหนังสือว่าง ให้แสดง 'ยังไม่ได้บันทึกเลขหนังสือ' ห้ามสร้างเลขหนังสือขึ้นเอง"
         bookNoCellHtml = usesBookNo
           ? '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>'
@@ -2387,7 +2396,8 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     var historyCount = auditList.length;
     var historyCellHtml = historyCount > 0 ? ('มี ' + historyCount + ' รายการ') : 'ไม่มี';
     var detailBtnHtml = historyCount > 0
-      ? '<button type="button" class="btn-outline swft-detail-btn" data-drawer-step="' + n + '" data-drawer-label="' + escapeHtml_(n + '. ' + label) + '">ดูรายละเอียด</button>'
+      ? '<button type="button" class="swft-icon-btn swft-history-icon-btn" data-drawer-step="' + n + '" data-drawer-label="' + escapeHtml_(n + '. ' + label) + '"' +
+        ' aria-label="ดูประวัติการบันทึกข้อมูล" title="ดูประวัติการบันทึกข้อมูล">&#128220;</button>'
       : '';
     var inspectRowHtml = '';
 
@@ -2418,8 +2428,8 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       historyCellHtml = hasReturnedForRevision ? ('มี ' + historyCount + ' รายการ') : 'ไม่มี';
       var inspectPanelId = 'swft-inspect-panel-2';
       detailBtnHtml = hasReturnedForRevision
-        ? '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + inspectPanelId + '"' +
-          ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>'
+        ? '<button type="button" class="swft-icon-btn swft-history-icon-btn" data-wf-toggle="' + inspectPanelId + '"' +
+          ' aria-label="ดูประวัติการบันทึกข้อมูล" title="ดูประวัติการบันทึกข้อมูล" aria-expanded="false">&#128220;</button>'
         : '';
       if (hasReturnedForRevision) {
         inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + inspectPanelId + '">' +
@@ -2432,7 +2442,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     internalRowsByN[n] = {
       n: n, state: state, label: label, badgeTone: badgeTone, badgeIcon: badgeIcon,
       resultCellHtml: resultCellHtml, dateInputHtml: dateInputHtml, bookNoCellHtml: bookNoCellHtml,
-      historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, inspectRowHtml: inspectRowHtml,
+      historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, editBtnHtml: editBtnHtml, inspectRowHtml: inspectRowHtml,
       auditList: auditList, stepCfg: stepCfg,
     };
   });
@@ -2472,8 +2482,8 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       if (considerationEvents.length) {
         historyCellHtml = 'มี ' + considerationEvents.length + ' รายการ';
         var considerationPanelId = 'swft-consider-panel-6';
-        detailBtnHtml = '<button type="button" class="btn-outline swft-detail-btn" data-wf-toggle="' + considerationPanelId + '"' +
-          ' data-toggle-text-closed="ดูรายละเอียด &#9662;" data-toggle-text-open="ซ่อนรายละเอียด &#9652;">ดูรายละเอียด &#9662;</button>';
+        detailBtnHtml = '<button type="button" class="swft-icon-btn swft-history-icon-btn" data-wf-toggle="' + considerationPanelId + '"' +
+          ' aria-label="ดูประวัติการบันทึกข้อมูล" title="ดูประวัติการบันทึกข้อมูล" aria-expanded="false">&#128220;</button>';
         inspectRowHtml = '<tr class="wf-confirm wtbl-panel swft-inspect-row" id="' + considerationPanelId + '">' +
           '<td colspan="6">' + renderConsiderationHistoryPanel_(considerationEvents) + '</td></tr>';
       } else {
@@ -2487,7 +2497,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     ownerBuckets[bucketIdx].subRows.push({
       state: row.state, label: row.label, resultCellHtml: resultCellHtml,
       dateInputHtml: row.dateInputHtml, bookNoCellHtml: row.bookNoCellHtml,
-      historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, inspectRowHtml: inspectRowHtml,
+      historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, editBtnHtml: row.editBtnHtml, inspectRowHtml: inspectRowHtml,
     });
   });
 
@@ -2521,7 +2531,13 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     var groupId = 'wfg-' + bucket.order;
     var hasSubRows = bucket.subRows.length > 0;
 
-    rowsHtml += '<tr class="swft-row swft-group-row swft-row-' + bucketState + '" data-step="' + bucket.order + '">' +
+    // 2026-12-02 — requirement "Compact Workflow Row Layout" ข้อ 2/8: พื้นหลังแถวหลัก #f0f5f3 (เฉพาะ
+    // pending/done — current/skipped ยังใช้สี .swft-row-current/.swft-row-skipped เดิมตามลำดับ ไม่ทับกัน เพราะ
+    // ใช้ selector 2 คลาสรวมกัน ความ specificity สูงกว่าเสมอ) ปุ่มข้อความ "ดูรายละเอียด/ซ่อนรายละเอียด" เปลี่ยนเป็น
+    // Chevron Icon ล้วน (.swft-chevron-btn หมุนด้วย CSS ตาม aria-expanded ไม่สลับ text อีกต่อไป) กดที่แถวทั้งแถว
+    // เปิด/หุบได้เลย (swft-group-row-clickable, SWFT_GROUP_TOGGLE_SCRIPT_ ผูก listener ไว้ที่ <tr> ตรงๆ — คลิกปุ่ม
+    // ก็ bubble ไปโดนตัวเดียวกัน ไม่ต้องมี listener ซ้ำ 2 ชุด)
+    rowsHtml += '<tr class="swft-row swft-group-row swft-row-' + bucketState + (hasSubRows ? ' swft-group-row-clickable' : '') + '" data-step="' + bucket.order + '">' +
       '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + badgeTone + '">' + bucket.order + '</span></td>' +
       '<td class="swft-col-step"><div class="swft-step-cell"><span class="swft-step-icon">' + staffStepIcon_(bucket.label) + '</span>' +
       '<strong class="swft-step-name">' + escapeHtml_(bucket.label) + '</strong></div></td>' +
@@ -2529,7 +2545,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       '<td class="swft-col-date">-</td>' +
       '<td class="swft-col-bookno">-</td>' +
       '<td class="swft-col-detail">' +
-      (hasSubRows ? '<button type="button" class="swft-group-toggle-btn" data-wfg-toggle="' + groupId + '" aria-expanded="false">รายละเอียด &#9662;</button>' : '') +
+      (hasSubRows ? '<button type="button" class="swft-chevron-btn" data-wfg-toggle="' + groupId + '" aria-expanded="false" aria-label="ดูรายละเอียดขั้นตอน">&#9662;</button>' : '') +
       '</td></tr>';
 
     bucket.subRows.forEach(function (sub) {
@@ -2540,7 +2556,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         '<td class="swft-col-result">' + sub.resultCellHtml + '</td>' +
         '<td class="swft-col-date">' + sub.dateInputHtml + '</td>' +
         '<td class="swft-col-bookno">' + sub.bookNoCellHtml + '</td>' +
-        '<td class="swft-col-detail">' + sub.detailBtnHtml + '</td>' +
+        '<td class="swft-col-detail"><div class="swft-action-icons">' + (sub.editBtnHtml || '') + (sub.detailBtnHtml || '') + '</div></td>' +
         '</tr>' +
         (sub.inspectRowHtml ? sub.inspectRowHtml.replace(/^<tr /, '<tr data-wfg-detail="' + groupId + '" ') : '');
     });
@@ -2702,7 +2718,11 @@ var STAFF_WORKFLOW_TOGGLE_SCRIPT_ = '' +
   // ข้อ A5: ปุ่มที่มี data-toggle-text-open/-closed ให้สลับข้อความ+ลูกศรตามสถานะเปิด-ปิด (ปุ่มเดิมที่ไม่มี 2
   // attribute นี้ไม่ถูกแตะเลย — ไม่กระทบปุ่มแตกสาย/แก้ไขวันที่ที่มีอยู่แล้ว)
   'function resetButtonText(btn) { var t = btn.getAttribute("data-toggle-text-closed"); if (t) btn.textContent = t; }' +
-  'function closeAll() { panels.forEach(function (p) { p.style.display = "none"; }); buttons.forEach(resetButtonText); }' +
+  // 2026-12-02 — requirement "Compact Workflow Row Layout" ข้อ 5/9 "aria-label ให้ปุ่มไอคอนทุกปุ่ม": ปุ่ม
+  // ไอคอน (swft-icon-btn/swft-detail-btn เดิมที่เหลือ) ไม่มี data-toggle-text-* อีกต่อไป (ไอคอนคงที่ ไม่สลับ
+  // ข้อความ) ใช้ aria-expanded แทนบอกสถานะเปิด/ปิดให้ assistive tech — เพิ่ม/รีเซ็ตที่นี่ ไม่กระทบปุ่มเดิมที่ยังมี
+  // data-toggle-text-* (ไม่มีแล้วในโค้ดนี้ แต่เผื่อกรณีอื่นในอนาคต โค้ดนี้ไม่ลบกลไกเดิมทิ้ง)
+  'function closeAll() { panels.forEach(function (p) { p.style.display = "none"; }); buttons.forEach(function (b) { resetButtonText(b); b.setAttribute("aria-expanded", "false"); }); }' +
   'buttons.forEach(function (btn) {' +
   'btn.addEventListener("click", function () {' +
   'var targetId = btn.getAttribute("data-wf-toggle");' +
@@ -2714,6 +2734,7 @@ var STAFF_WORKFLOW_TOGGLE_SCRIPT_ = '' +
   'target.style.display = panelDisplay(target);' +
   'target.scrollIntoView({ behavior: "smooth", block: "center" });' +
   'var openText = btn.getAttribute("data-toggle-text-open"); if (openText) btn.textContent = openText;' +
+  'btn.setAttribute("aria-expanded", "true");' +
   '}' +
   '});' +
   '});' +
@@ -5887,7 +5908,8 @@ PUBLIC_CSS_ += '' +
   // ข้อ 43 — หัวตาราง bg #eef3f6, font 13-14px/600
   '.swft-table thead th{background:#eef3f6;color:var(--navy);font-size:13px;font-weight:600;text-align:left;' +
   'padding:8px 8px;border-bottom:1px solid var(--border);}' +
-  '.swft-table tbody td{padding:8px 8px;border-bottom:1px solid var(--border);vertical-align:middle;' +
+  // 2026-12-02 — requirement "Compact Workflow Row Layout" ข้อ 7 "Table cell padding: 6px 8px"
+  '.swft-table tbody td{padding:6px 8px;border-bottom:1px solid var(--border);vertical-align:middle;' +
   'font-size:.82rem;word-break:break-word;}' +
   // ข้อ 7 — row สูง 44-54px ปกติ (min-height ผ่าน padding ของ td ด้านบน + line-height ปกติก็เกินพอแล้ว)
   '.swft-row-current{background:#eef6ff;}' + // ข้อ 29 — highlight ทั้งแถวเบาๆ ห้ามสีหนัก
@@ -5980,6 +6002,29 @@ PUBLIC_CSS_ += '' +
   '.swft-col-history{color:var(--muted);font-size:.78rem;text-align:center;}' + // ข้อ 17/34 — ข้อความสั้น ไม่โชว์รายละเอียดในเซลล์
   '.swft-col-detail{text-align:center;}' +
   '.swft-detail-btn{font-size:.72rem;padding:4px 10px;border-radius:8px;}' + // ข้อ 18 — outline blue compact (.btn-outline เดิม)
+  // 2026-12-02 — requirement "Compact Workflow Row Layout" (REDESIGN — Compact Workflow Row Layout):
+  // ข้อ 2 แถวหลัก bg #f0f5f3 (เฉพาะ pending/done — current/skipped ใช้สี .swft-row-current/-skipped เดิม,
+  // selector 2 คลาสรวมกันนี้ specificity สูงกว่า .swft-row-current/-skipped เดิมเสมอไม่ว่าจะประกาศก่อน/หลัง
+  // จึงไม่ทับสีของสถานะนั้นแม้ element จะมีคลาส swft-group-row ติดอยู่ด้วยก็ตาม) + กดได้ทั้งแถว
+  '.swft-group-row.swft-row-pending,.swft-group-row.swft-row-done{background:#f0f5f3;}' +
+  '.swft-group-row-clickable{cursor:pointer;}' +
+  // ข้อ 2 — ปุ่มลูกศรเปิด/หุบ เปลี่ยนจากปุ่มข้อความเป็น Chevron Icon ล้วน หมุน 180deg ด้วย CSS ตอนเปิด (ไม่สลับ
+  // ข้อความอีกต่อไป — ดู SWFT_GROUP_TOGGLE_SCRIPT_)
+  '.swft-chevron-btn{background:none;border:1px solid var(--border);border-radius:8px;width:30px;height:30px;' +
+  'display:inline-flex;align-items:center;justify-content:center;font-size:.9rem;color:var(--navy);' +
+  'cursor:pointer;transition:transform .15s ease;}' +
+  '.swft-chevron-btn[aria-expanded="true"]{transform:rotate(180deg);}' +
+  // ข้อ 4/5 — ปุ่มไอคอน "แก้ไข" (ดินสอ)/ "ดูประวัติการบันทึกข้อมูล" (เอกสาร) ขนาด 28-32px ย้ายมารวมกันที่คอลัมน์
+  // "ดูรายละเอียด" คอลัมน์เดียว ไม่เพิ่มคอลัมน์ใหม่ (ข้อห้าม) — ครอบด้วย .swft-action-icons (div ชั้นใน ไม่ใช่ td
+  // ตรงๆ กัน border-bottom เส้นตารางเพี้ยนแบบที่เคยพบกับ .swft-col-step ก่อนหน้านี้)
+  '.swft-action-icons{display:flex;align-items:center;justify-content:center;gap:6px;}' +
+  '.swft-icon-btn{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;' +
+  'border-radius:8px;border:1px solid var(--border);background:#fff;font-size:.85rem;color:var(--navy);' +
+  'cursor:pointer;line-height:1;}' +
+  '.swft-icon-btn:hover{background:#eef3f6;}' +
+  // ข้อ 6 — "Saved Value Component" เดียวกันทุกขั้นตอน (ทับเฉพาะในตารางนี้ ไม่กระทบ .ro-value ของฟอร์มอื่นในระบบ)
+  '.swft-table .ro-value{background:#eff3f4;border-radius:6px;padding:6px 10px;font-size:13px;' +
+  'min-height:auto;border-color:transparent;}' +
   // ข้อ 10/32/33 — checklist/result แบบ radio segmented inline compact (ไม่ใช่ checkbox, เลือกได้ค่าเดียว)
   '.swft-branch-group{display:flex;flex-direction:column;gap:4px;margin-bottom:4px;}' +
   '.swft-branch-option{display:flex;align-items:center;gap:6px;font-size:.76rem;color:var(--text);' +
