@@ -2452,6 +2452,15 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // ที่นี่ — ย้ายไปประกอบรวมตาม DISPLAY_STEP_CONFIG_ ด้านล่างแทน
     internalRowsByN[n] = {
       n: n, state: state, label: label, badgeTone: badgeTone, badgeIcon: badgeIcon,
+      // 2026-12-02 — บักจริงที่ผู้ใช้รายงาน "เลขตำแหน่งเดิม แก้ไข 2 เดือน แสดงผลผิด": วงกลมเลขลำดับของแถวหลัก
+      // (bold, Owner bucket) หลัง regroup เป็น 8 ขั้นตอน คำนวณสีจาก bucketState (done/current/pending/skipped)
+      // เท่านั้น (ดู ownerBuckets.forEach ด้านล่าง) ไม่เคยอ่าน badgeTone ของ internal row ที่มีสีเฉพาะผล
+      // revision2/revision3/fail (STAFF_ORDER_OUTCOME_TONE_MAP_ ด้านบน) เลย ทำให้ step 7 ตัดสินผล "แก้ไข 2 เดือน"
+      // วงกลมของ bucket "ผลการพิจารณา" ขึ้นสีเขียว (done ปกติ) แทนสีเหลือง revision2 ที่ถูกต้อง — เก็บ outcomeTone
+      // แยกไว้ (ไม่ใช่ badgeTone เฉยๆ เพราะ badgeTone ยังเท่ากับ state ธรรมดาตอนยังไม่ resolve ผล — ต้องแยกให้ชัดว่า
+      // "มีผลตัดสินจริงแล้ว" เท่านั้นจึง override สีได้) ไปให้ ownerBuckets อ่านด้วยอีกชั้น ไม่กระทบ badgeTone/
+      // badgeIcon เดิมที่ยังมีไว้เผื่อใช้จุดอื่น
+      outcomeTone: outcome ? badgeTone : null,
       resultCellHtml: resultCellHtml, dateInputHtml: dateInputHtml, bookNoCellHtml: bookNoCellHtml,
       historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, editBtnHtml: editBtnHtml, inspectRowHtml: inspectRowHtml,
       auditList: auditList, stepCfg: stepCfg,
@@ -2509,6 +2518,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       state: row.state, label: row.label, resultCellHtml: resultCellHtml,
       dateInputHtml: row.dateInputHtml, bookNoCellHtml: row.bookNoCellHtml,
       historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, editBtnHtml: row.editBtnHtml, inspectRowHtml: inspectRowHtml,
+      outcomeTone: row.outcomeTone,
     });
   });
 
@@ -2538,7 +2548,14 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       var allDone = bucket.subRows.length > 0 && bucket.subRows.every(function (sr) { return sr.state === 'done'; });
       bucketState = anyCurrent ? 'current' : (allDone ? 'done' : 'pending');
     }
-    var badgeTone = bucketState === 'skipped' ? 'skip' : bucketState;
+    // 2026-12-02 — บักจริง "เลขตำแหน่งเดิม แก้ไข 2 เดือน แสดงผลผิด": ถ้าแถวย่อยในบักเก็ตนี้มีผลตัดสินจริงแล้ว
+    // (outcomeTone มาจาก STAFF_ORDER_OUTCOME_TONE_MAP_ ของ n=2/7 ที่เป็นจุดแตกสาย — ดูคอมเมนต์ internalRowsByN
+    // ด้านบน) ให้ใช้สีนั้นแทน bucketState ธรรมดา เพื่อให้วงกลมเลขลำดับของ "ผลการพิจารณา" ขึ้นสีเหลือง revision2/
+    // revision3 ถูกต้องเหมือนก่อน regroup เป็น 8 ขั้นตอน (ไม่ override ตอน bucketSkipped เพราะ outcome ไม่เกิดขึ้น
+    // ในช่วง bucket 4-7 ที่ถูกข้ามอยู่แล้ว)
+    var outcomeToneFound = null;
+    bucket.subRows.forEach(function (sr) { if (sr.outcomeTone) outcomeToneFound = sr.outcomeTone; });
+    var badgeTone = bucketState === 'skipped' ? 'skip' : (outcomeToneFound || bucketState);
     var groupId = 'wfg-' + bucket.order;
     var hasSubRows = bucket.subRows.length > 0;
 
