@@ -111,6 +111,40 @@ var LOADING_FEEDBACK_SCRIPT_ = '' +
   '</script>';
 
 /**
+ * 2026-12-02 — requirement "UX/UI — Floating Save Button": ย้ายปุ่ม "✓ อัปเดตข้อมูล" (#swfg-update-btn, ของเดิม
+ * เป๊ะ ไม่สร้าง Save Handler ใหม่) จากตำแหน่งเดิมใต้ตารางไปไว้ใน Floating Container ข้างปุ่ม "+" (renderStaffPage_
+ * ด้านล่าง — #swfg-fab-save-slot) ย้ายด้วย appendChild (DOM node เดิม ไม่ clone) ทุก event listener เดิม
+ * (SWFT_DIRTY_SCRIPT_ enable/disable ตาม dirty state, LOADING_FEEDBACK_SCRIPT_ สลับข้อความ "กำลังบันทึก...") ยัง
+ * ทำงานเหมือนเดิมทุกประการเพราะเป็น element ตัวเดียวกัน ไม่ได้สร้างปุ่มใหม่ซ้ำ
+ *
+ * ทำงานบนทุกหน้าที่ใช้ renderStaffPage_ (รวม Registry/Admin/Search ที่ไม่มีตาราง Workflow) แต่ no-op ทันทีถ้าไม่พบ
+ * #swfg-update-btn ในหน้านั้น (ข้อ 3 "แสดงเฉพาะหน้าที่มี Workflow" เป็นจริงเองจากโครงสร้างเดิม ไม่ต้องเขียนเงื่อนไข
+ * ตรวจหน้าเพิ่ม) — Owner View ไม่ได้ใช้ renderStaffPage_ อยู่แล้วเลย (ข้อ "ไม่แสดงใน Owner View" จึงจริงเสมอ)
+ *
+ * สถานะ "บันทึกแล้ว" สีเขียว (ข้อ 6) อ้างอิงจาก #swfg-success-banner จริง (แสดงเฉพาะตอน Backend ยืนยันสำเร็จแล้ว
+ * หลัง full-page POST reload — ไม่ใช่ animation ฝั่ง client ล้วนๆ ที่หลอกผู้ใช้ว่าสำเร็จทั้งที่ยังไม่ยืนยันจริง)
+ * แสดง 2.5 วิแล้วคืนข้อความเดิม (ตัว disabled กลับเป็นจริงอัตโนมัติจาก SWFT_DIRTY_SCRIPT_ เดิมที่รันก่อนหน้านี้แล้ว
+ * เพราะหน้าโหลดใหม่ ไม่มี dirty state ค้าง)
+ */
+var SWFG_FAB_SAVE_SCRIPT_ = '' +
+  '<script>' +
+  'document.addEventListener("DOMContentLoaded", function () {' +
+  'var btn = document.getElementById("swfg-update-btn");' +
+  'var slot = document.getElementById("swfg-fab-save-slot");' +
+  'if (!btn || !slot) return;' +
+  'slot.appendChild(btn);' +
+  'btn.classList.add("swfg-fab-save");' +
+  'var successBanner = document.getElementById("swfg-success-banner");' +
+  'if (successBanner) {' +
+  'var originalHtml = btn.innerHTML;' +
+  'btn.classList.add("swfg-fab-save-success");' +
+  'btn.innerHTML = "&#10003; บันทึกแล้ว";' +
+  'setTimeout(function () { btn.classList.remove("swfg-fab-save-success"); btn.innerHTML = originalHtml; }, 2500);' +
+  '}' +
+  '});' +
+  '</script>';
+
+/**
  * ต่อท้าย Google ID token (ถ้ามี) ให้ทุกลิงก์/ฟอร์มภายในหน้าเจ้าหน้าที่โดยอัตโนมัติ (docs/DESIGN.md A19)
  * อ่าน token จาก query string ของหน้าปัจจุบัน (มาจาก renderAuthBootstrapPage_ ตอน sign-in ครั้งแรก) แล้ว
  * ฝังต่อให้ลิงก์/ฟอร์มถัดไปเสมอ — ทำให้ไม่ต้องแก้ href ที่มีอยู่แล้วหลายจุดทั่วระบบเลยสักจุดเดียว
@@ -197,9 +231,15 @@ function renderStaffPage_(title, bodyHtml, user, activePage, baseUrl, hideTopbar
     '<span class="orgtag">' + escapeHtml_(user.organization) + '</span></div>' +
     '</header>' +
     '<main class="content">' + bodyHtml + '</main>' +
-    '<a class="fab" target="_top" href="' + baseUrl + '?page=register" title="รับเอกสารใหม่">+</a>' +
+    // 2026-12-02 — requirement "UX/UI — Floating Save Button": ครอบปุ่ม "+" เดิมกับ slot ว่างสำหรับปุ่มบันทึกลอย
+    // ไว้ใน Container เดียวกัน (.swfg-fab-row, fixed ที่ตำแหน่งเดิมของ .fab เป๊ะ) #swfg-fab-save-slot อยู่ก่อน .fab
+    // ใน DOM (flex-direction:row ค่าเริ่มต้น -> อยู่ซ้ายของ "+" ตามที่ระบุ) ว่างเปล่า+:empty{display:none} ทุกหน้าที่
+    // ไม่มีตาราง Workflow (ปุ่ม "+" โชว์เดี่ยวๆ เหมือนเดิมทุกประการ ไม่กระทบ) SWFG_FAB_SAVE_SCRIPT_ ด้านล่างเป็นตัว
+    // ย้ายปุ่มจริงเข้ามาใส่ตอนมีอยู่
+    '<div class="swfg-fab-row"><div class="swfg-fab-save-slot" id="swfg-fab-save-slot"></div>' +
+    '<a class="fab" target="_top" href="' + baseUrl + '?page=register" title="รับเอกสารใหม่">+</a></div>' +
     '<nav class="bottomnav">' + navHtml + '</nav>' +
-    LOADING_FEEDBACK_SCRIPT_ + GIS_AUTH_SCRIPT_ +
+    LOADING_FEEDBACK_SCRIPT_ + GIS_AUTH_SCRIPT_ + SWFG_FAB_SAVE_SCRIPT_ +
     '</body></html>';
 
   return HtmlService.createHtmlOutput(html)
@@ -2870,7 +2910,12 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     '<input type="hidden" name="form_action" value="save_all_step_dates">' +
     '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
     '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
-    '<div class="swfg-actions"><button type="submit" class="swfg-update-btn" id="swfg-update-btn" disabled ' +
+    // 2026-12-02 — requirement "Floating Save Button": เพิ่ม form="swfg-form" ให้ปุ่มเอง (เดิมพึ่งแค่การเป็นลูก
+    // ของฟอร์มตรงๆ) เผื่อ SWFG_FAB_SAVE_SCRIPT_ (renderStaffPage_, Views.gs) ย้ายปุ่มนี้ไปไว้ใน Floating
+    // Container ข้าง "+" จริง — ปุ่ม submit ที่มี attribute form ยังส่งข้อมูลของฟอร์มเดิมได้ปกติไม่ว่าจะอยู่ตรงไหน
+    // ใน DOM (มาตรฐาน HTML5 เดียวกับที่ .swfg-input ใช้อยู่แล้วทุกตัว) ถ้า JS ไม่ทำงาน ปุ่มยังอยู่ตำแหน่งเดิมในหน้า
+    // ใช้งานได้ปกติทุกประการ (progressive enhancement ไม่ได้ผูกการทำงานไว้กับ JS การย้ายเลย)
+    '<div class="swfg-actions"><button type="submit" class="swfg-update-btn" id="swfg-update-btn" form="swfg-form" disabled ' +
     'data-loading-text="กำลังบันทึก...">&#10003; อัปเดตข้อมูล</button></div>' +
     '</form>' +
     templatesHtml + drawerShellHtml +
@@ -5184,7 +5229,7 @@ var STAFF_CSS_ = '' +
   '.topbar-user{font-size:.8rem;opacity:.9;text-align:right;}' +
   '.orgtag{display:block;font-size:.72rem;opacity:.8;}' +
   '.content{width:80%;max-width:1600px;margin:0 auto;padding:14px 12px 12px;box-sizing:border-box;}' +
-  '@media print{.topbar,.bottomnav,.fab,.no-print{display:none!important;}.content{width:100%;padding:0;}}' +
+  '@media print{.topbar,.bottomnav,.fab,.swfg-fab-row,.no-print{display:none!important;}.content{width:100%;padding:0;}}' +
   '.scope-note{font-size:.85rem;color:var(--muted);margin:2px 4px 12px;}' +
   '.metric-card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px;box-shadow:0 1px 2px rgba(20,40,55,.06);}' +
   '.metric-head{display:flex;justify-content:space-between;align-items:baseline;}' +
@@ -5215,6 +5260,28 @@ var STAFF_CSS_ = '' +
   '.stub{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:20px;text-align:center;}' +
   '.fab{position:fixed;right:18px;bottom:88px;width:52px;height:52px;border-radius:50%;background:var(--teal);color:#fff;' +
   'font-size:1.6rem;display:flex;align-items:center;justify-content:center;text-decoration:none;box-shadow:0 3px 8px rgba(20,40,55,.3);z-index:6;}' +
+  // 2026-12-02 — requirement "UX/UI — Floating Save Button": Container เดียวที่ตำแหน่งเดิมของ .fab เป๊ะ (ข้อ 7
+  // "ไม่กำหนดตำแหน่งปุ่มสองปุ่มแยกกันจนซ้อนทับ") .fab เปลี่ยนจาก position:fixed ของตัวเองเป็น static เพื่อให้ flex
+  // row จัดตำแหน่งแทน (ขนาด/สี/รูปร่างเดิมไม่เปลี่ยนเลย ดู .fab ด้านบน) ปุ่มบันทึกอยู่ก่อน .fab ใน DOM = อยู่ซ้าย
+  // ของ "+" เสมอ (ข้อ 1) ระยะห่าง 12px ตามที่ระบุ (gap) z-index เท่า .fab เดิม (6, สูงกว่า .bottomnav=5 เสมอ)
+  '.swfg-fab-row{position:fixed;right:18px;bottom:88px;display:flex;flex-direction:row;align-items:center;' +
+  'gap:12px;z-index:6;}' +
+  '.swfg-fab-row .fab{position:static;}' +
+  '.swfg-fab-save-slot:empty{display:none;}' +
+  // ข้อ 2 — Extended FAB: ไอคอน(เครื่องหมายถูกเดิม &#10003; ที่ปุ่มมีอยู่แล้ว)+ข้อความ, bg #0e7c86, สูงเท่า .fab
+  // (48px, อยู่ในช่วง 44-48px ที่ระบุ และยังพอดีกับวงกลม .fab 52px ข้างๆ แบบมี breathing room เล็กน้อย)
+  '.swfg-fab-save{display:inline-flex!important;align-items:center;gap:8px;height:48px;padding:0 18px;' +
+  'border-radius:24px;background:#0e7c86;color:#fff;font-family:Sarabun,sans-serif;font-size:14px;' +
+  'font-weight:600;border:none;box-shadow:0 2px 6px rgba(20,40,55,.18);cursor:pointer;white-space:nowrap;' +
+  'text-decoration:none;}' +
+  // ข้อ 6 — กรณีไม่มีข้อมูลเปลี่ยนแปลง (ปุ่ม disabled จาก SWFT_DIRTY_SCRIPT_ เดิม) สีเทา #a8b2ba ตามที่ระบุ
+  // (ทับ background teal เดิมตาม pseudo-class ปกติ ไม่ต้องเขียน JS คำนวณสีเพิ่ม)
+  '.swfg-fab-save:disabled{background:#a8b2ba;color:#fff;cursor:not-allowed;box-shadow:none;}' +
+  // ข้อ 6 — กรณีบันทึกสำเร็จ (SWFG_FAB_SAVE_SCRIPT_ เติมคลาสนี้ชั่วคราวตอนมี #swfg-success-banner จริงหลัง
+  // Backend ยืนยันแล้วเท่านั้น) สีเขียว #19874c ทับสีเทา disabled ชั่วคราว (specificity เท่ากัน ประกาศทีหลังชนะ)
+  '.swfg-fab-save.swfg-fab-save-success{background:#19874c!important;}' +
+  // Mobile — ไม่ลดขนาด แค่กันล้นขอบจอขวาเล็กน้อยถ้าจอแคบมาก (ข้อ "รองรับ Desktop และ Mobile")
+  '@media (max-width:360px){.swfg-fab-row{right:10px;gap:8px;}.swfg-fab-save{padding:0 14px;font-size:13px;}}' +
   // 2026-10-08 — ปรับสูงขึ้นเล็กน้อย (~64-72px) + เงาอ่อนมากด้านบน ตามที่ผู้ใช้ขอ (3 เมนูเท่านั้น .navitem{flex:1}
   // เดิมแบ่งพื้นที่เท่ากันอัตโนมัติอยู่แล้ว ไม่ต้องแก้สัดส่วน)
   '.bottomnav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--border);' +
@@ -6191,6 +6258,9 @@ var PUBLIC_CSS_ = '' +
   '.swfg-branch-btn{font-size:.68rem;padding:4px 6px;border-radius:6px;border:1px solid var(--navy);' +
   'background:#fff;color:var(--navy);cursor:pointer;font-family:Sarabun,sans-serif;}' +
   '.swfg-actions{display:flex;justify-content:center;margin-top:14px;}' +
+  // 2026-12-02 — ปุ่ม #swfg-update-btn ถูก SWFG_FAB_SAVE_SCRIPT_ ย้ายออกไปไว้ที่ Floating Container แทน เหลือ
+  // div ครอบเปล่าไว้ตรงนี้ — ซ่อนไปเลยกันพื้นที่ว่างเกินจำเป็นใต้ตาราง
+  '.swfg-actions:empty{display:none;}' +
   '@media (min-width:900px){.swfg-actions{justify-content:flex-end;}}' +
   '.swfg-update-btn{display:inline-flex;align-items:center;gap:6px;height:40px;padding:0 22px;border-radius:10px;' +
   'border:none;background:var(--teal);color:#fff;font-size:.88rem;font-weight:700;cursor:pointer;' +
