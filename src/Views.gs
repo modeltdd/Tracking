@@ -2451,6 +2451,52 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       });
       dateInputHtml += '</div>';
       bookNoCellHtml = '—'; // เลขหนังสือกรอกใน Popover ของแต่ละตัวเลือกแล้ว ไม่ซ้ำคอลัมน์นี้ (เหมือน branch อื่น)
+    } else if (state === 'current' && model.eligibleTransitions.length > 1 && n === 7) {
+      // 2026-12-02 (รอบ 4) — requirement "Single-line Evaluation Popup": ข้อ 11 "Reuse Popup Component จากขั้นตอน
+      // ตรวจสอบเอกสาร แต่ห้ามแก้ไขพฤติกรรมของขั้นตอนตรวจสอบเอกสารที่ใช้งานได้อยู่แล้ว" — เพิ่ม branch ใหม่เฉพาะ
+      // n===7 แยกจาก branch ของ n===2 ข้างบนโดยสิ้นเชิง (ไม่แก้ branch นั้นแม้แต่ตัวอักษรเดียว) แต่ reuse CSS
+      // (.swft-inspect-popover*) และสคริปต์ (SWFT_INSPECT_POPOVER_SCRIPT_) ตัวเดียวกันตรงๆ ตามที่ระบุ — สคริปต์เดิม
+      // เขียนแบบ generic อยู่แล้ว (เลือกทุก [data-popover-target] ไม่ผูกกับ n ใดเจาะจง) จึงไม่ต้องแก้สคริปต์เลย
+      // แม้แต่บรรทัดเดียวก็ใช้ได้กับ n===7 ทันที — WORKFLOW_TRANSITIONS_SEED ยืนยันแล้วว่า s7_s7_1..s7_s7_4 ทุกตัว
+      // requires_note=false (ไม่มีช่องหมายเหตุใน Popup นี้เลย ตรง Mockup ทั้ง 4 กรณีเป๊ะ ไม่ใช่การเดา)
+      dateInputHtml = '<div class="swft-branch-group" role="radiogroup" aria-label="เลือกผลการพิจารณา">';
+      model.eligibleTransitions.forEach(function (t) {
+        var panelId = 'swft-inspect-popover-' + t.transition_id;
+        var isReopenOpt = stepPrevValues.wtbl_action === 'state_transition' && stepPrevValues.transition_id === t.transition_id;
+        // ข้อ 3 — แสดงช่องวันครบกำหนดแก้ไขเฉพาะผล "แก้ไข 2/6 เดือน" จริง (REVISION_DUE_DATE_STATE_KEYS_ เดิม ตัวเดียว
+        // ที่ Step 7 แบบ Layout เดิมก็ใช้ชี้จุดนี้อยู่แล้ว ไม่สร้างเงื่อนไขใหม่) ห้ามคำนวณวันที่เอง — ปล่อยว่างให้
+        // เจ้าหน้าที่เลือกจาก Date Picker เองเสมอ (ไม่ต่างจาก Layout เดิม)
+        var needsDueDate = REVISION_DUE_DATE_STATE_KEYS_[t.to_state];
+
+        var popoverHtml = '<div class="swft-inspect-popover" id="' + escapeHtml_(panelId) + '"' +
+          (isReopenOpt ? ' data-auto-open="1"' : '') + ' role="dialog" aria-label="กรอกข้อมูล ' + escapeHtml_(t.button_label) + '">' +
+          '<form method="post" target="_top" action="' + baseUrl + '" style="display:flex;align-items:center;gap:6px;margin:0;">' +
+          '<input type="hidden" name="form_action" value="state_transition">' +
+          '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
+          '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
+          '<input type="hidden" name="transition_id" value="' + escapeHtml_(t.transition_id) + '">' +
+          '<input class="swft-inspect-popover-input swft-inspect-popover-date" type="date" name="action_date"' +
+          ' placeholder="วันที่รับหนังสือ" aria-label="วันที่รับหนังสือ"' +
+          ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required>' +
+          '<input class="swft-inspect-popover-input swft-inspect-popover-bookno" type="text" name="book_no"' +
+          ' placeholder="เลขหนังสือ" aria-label="เลขหนังสือ"' +
+          ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.book_no || '') : '') + '">' +
+          (needsDueDate ? '<input class="swft-inspect-popover-input swft-inspect-popover-duedate" type="date" name="revision_due_date"' +
+            ' placeholder="วันที่ครบกำหนดแก้ไข" aria-label="วันที่ครบกำหนดแก้ไข"' +
+            ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.revision_due_date || '') : '') + '" required>' : '') +
+          '<button class="swft-inspect-popover-save" type="submit" data-loading-text="...">บันทึก</button>' +
+          '<button class="swft-inspect-popover-close" type="button" aria-label="ปิด">&times;</button>' +
+          '</form></div>';
+
+        dateInputHtml += '<div class="swft-branch-item">' +
+          '<label class="swft-branch-option"><input type="radio" class="swft-branch-radio" name="swft_branch_' + n + '"' +
+          ' value="' + escapeHtml_(t.transition_id) + '" data-popover-target="' + escapeHtml_(panelId) + '"' + (isReopenOpt ? ' checked' : '') + '>' +
+          '<span>' + escapeHtml_(t.button_label) + '</span></label>' +
+          '</div>' +
+          popoverHtml;
+      });
+      dateInputHtml += '</div>';
+      bookNoCellHtml = '—'; // เลขหนังสือกรอกใน Popover ของแต่ละตัวเลือกแล้ว ไม่ซ้ำคอลัมน์นี้ (เหมือน n===2 ด้านบน)
     } else if (state === 'current' && model.eligibleTransitions.length > 1) {
       // 2026-12-02 (รอบ 2) — BUG FIX "Conditional Inspection Form Layout แสดงผลไม่สมบูรณ์" (เส้นทางนี้ใช้กับ
       // decision hub อื่นที่ไม่ใช่ Step 2 เท่านั้นตอนนี้ — เช่น step 7 — Step 2 แยกไปใช้ Popover ด้านบนแล้ว): Root
@@ -6296,6 +6342,9 @@ PUBLIC_CSS_ += '' +
   // ช่องหมายเหตุ (เฉพาะตัวเลือกที่ requires_note จริง — ไม่ได้อยู่ใน Mockup 4 องค์ประกอบเดิม แต่จำเป็นต่อการบันทึก
   // ให้ผ่าน ดูคอมเมนต์ที่จุด render) กว้างเท่าช่องเลขหนังสือเพื่อความสมดุลของแถว
   '.swft-inspect-popover-note{width:150px;}' +
+  // 2026-12-02 (รอบ 4) — requirement "Single-line Evaluation Popup" ข้อ 4: ช่องวันครบกำหนดแก้ไข (เฉพาะผล
+  // แก้ไข 2/6 เดือน ของ Step 7 — reuse Popup Component เดียวกัน ไม่ใช่ popup ใหม่) กว้างเท่าเลขหนังสือตามที่ระบุ
+  '.swft-inspect-popover-duedate{width:150px;}' +
   '.swft-inspect-popover-save{flex:0 0 65px;width:65px;height:32px;box-sizing:border-box;border-radius:6px;' +
   'border:none;background:var(--teal);color:#fff;font-size:13px;font-family:Sarabun,sans-serif;cursor:pointer;' +
   'padding:0;}' +
@@ -6305,7 +6354,8 @@ PUBLIC_CSS_ += '' +
   // ข้อ 7 — Mobile ปรับตามพื้นที่หน้าจอ (ตัดความกว้างคงที่ 130/150px ออก ให้หดตามจอแคบได้ ยังอยู่บรรทัดเดียว
   // เพราะ nowrap เดิมยังอยู่ — ตำแหน่ง left/top ที่ JS clamp ไว้แล้วกันหลุดจอในทุกขนาดอยู่แล้ว)
   '@media (max-width:480px){.swft-inspect-popover{max-width:92vw;}' +
-  '.swft-inspect-popover-date,.swft-inspect-popover-bookno,.swft-inspect-popover-note{width:84px;min-width:0;}}' +
+  '.swft-inspect-popover-date,.swft-inspect-popover-bookno,.swft-inspect-popover-note,' +
+  '.swft-inspect-popover-duedate{width:84px;min-width:0;}}' +
   // ข้อ 21 — Drawer ด้านขวา 360-420px, shadow เบา, เต็ม viewport, ปุ่ม X มุมขวาบน
   '.swft-drawer-overlay{position:fixed;inset:0;background:rgba(20,40,55,.35);opacity:0;visibility:hidden;' +
   'transition:opacity .15s;z-index:200;}' +
