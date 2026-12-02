@@ -1088,56 +1088,58 @@ function renderOwnerFullDetailSection_(fullWithSkips) {
  * ประเมิน) ถ้ายังไม่มีผล (isSub=false เสมอสำหรับ state 1-6/8/9/10) ไม่ render ทั้ง Badge และบรรทัดวันที่แบบใหม่เลย
  * ไม่เหลือช่องว่าง/placeholder ใดๆ
  */
+/**
+ * 2026-12-02 — requirement "Compact Current Status Banner": redesign จาก 3 บรรทัดซ้อน (currentLineHtml/
+ * outcomeHtml/updatedLineHtml เดิม) เป็นแถบเดียวบรรทัดเดียว [ไอคอน] ขั้นตอนปัจจุบัน: ชื่อขั้นตอน | ผลการพิจารณา |
+ * วันที่ ตามภาพ Mockup — ข้อมูลทุกตัว (ownerStepLabel/resultLabel/dueDateText/updatedDateText) คำนวณจาก
+ * Owner State Resolver เดิมทุกจุด (ownerStepLabelForStationOrder_/ownerLabelForStation_/OWNER_RESULT_OUTCOME_/
+ * REVISION_DUE_DATE_STATE_KEYS_ — ไม่สร้าง mapping ใหม่, ไม่แตะ WorkflowTransitions/Internal Code/Wording เลย)
+ * สีพื้นหลัง/ตัวอักษรของทั้งแถบใช้ tone 4 แบบจริงจาก OWNER_RESULT_OUTCOME_ (pass/revision2/revision3/fail) ตรงตาม
+ * ตารางสีที่ระบุ เทียบคำยืนยันแล้ว: OWNER_STATE_LABELS_.s7_1="ผ่านการประเมินจากคณะกรรมการ"/s7_2="แก้ไขในส่วนที่ไม่
+ * เป็นสาระสำคัญ"/s7_3="แก้ไขในส่วนที่เป็นสาระสำคัญ"/s7_4="ไม่ผ่านการประเมิน" ตรงกับคำในตาราง Design System เป๊ะ —
+ * ไม่ได้เดา/สร้างคำใหม่ กรณีทั่วไป (info.isSub=false, ยังไม่มีผลการพิจารณา) ใช้ tone "neutral" (#eef4f6/#1f3b54 —
+ * แถว "อยู่ระหว่างดำเนินการทั่วไป") ไม่แสดงช่องผลการพิจารณา/วันที่เลย (ไม่มีข้อมูลจริงให้แสดง — กันไม่ให้โผล่ค่าว่าง)
+ */
 function renderOwnerResultCard_(work, info, currentStation, stationsMap, currentStationEntryDate) {
   var iconByTone = { done: '&#10003;', danger: '&#10007;', revision: '&#9888;', pending: '' };
+  // fallback เผื่อ subKey ไม่อยู่ใน OWNER_RESULT_OUTCOME_ (ไม่เคยเกิดจริง — isSub=true มีแค่ 7.1-7.4 ที่นิยามไว้ครบ
+  // อยู่แล้ว) แปลง tone 3 แบบเดิม (subStatusToneClass_) ให้พอมีสีให้ใช้แทนค้าง ไม่ใช่การเดาผลการพิจารณาใหม่
+  var fallbackToneMap = { done: 'pass', danger: 'fail', revision: 'revision2', pending: 'neutral' };
 
-  // 2026-11-25 — requirement "ข้อความขั้นตอนปัจจุบันต้องตรงกับ Owner Timeline" ข้อ 1/5: เดิมใช้
-  // ownerMainStepLabelFor_ (OWNER_STATE_LABELS_, ชุดข้อความ 10-step คนละชุดกับ Timeline) เปลี่ยนมาใช้
-  // ownerStepLabelForStationOrder_ (PublicTrack.gs) ตัวเดียวกับที่ renderOwnerMilestoneItem_ (Views.gs,
-  // ส่วน "เส้นทางการดำเนินงาน") ใช้จริง — Single Source of Truth ร่วม ไม่สร้าง mapping ซ้ำ
   var ownerStepLabel = currentStation ? ownerStepLabelForStationOrder_(currentStation.station_order) : '';
-  var currentLineHtml = '<div class="owner-result-current-line">' +
-    '<span class="owner-result-current-label">ขั้นตอนปัจจุบัน ::</span> ' + escapeHtml_(ownerStepLabel) + '</div>';
-  // 2026-11-10 ตาม Requirement 6/11/2569 — วันที่ของ "ขั้นตอนปัจจุบัน" เอง (คนละบรรทัดกับ "วันที่ผ่านขั้นตอนนี้"
-  // ด้านล่างที่ใช้ work.updated_at ตอนมีผลการพิจารณา) มาจาก StatusHistory จริงของ current_station_key
-  // (currentStationEntryDate, คำนวณใน buildPublicResultData_ ด้วย findStationEntryDateByHistory_ เดิม) ไม่ใช่
-  // received_date/current date เลย — ใช้ formatThaiDateOnly_ กลาง (Utils.gs) ตัดเวลาทิ้งเสมอ ถ้าไม่มีวันที่จริง
-  // (null) ไม่ render บรรทัดนี้เลย (ไม่ให้ formatThaiDateOnly_ คืน '-' มาโผล่ — เช็ค truthy ของ input ก่อนเรียก)
-  // 2026-11-26 ตามที่ผู้ใช้ขอ — ตัดบรรทัดวันที่ใต้ "ขั้นตอนปัจจุบัน" ออก (ซ้ำกับวันที่ "ผ่านขั้นตอนนี้"/"ภายในวันที่"
-  // ด้านล่างอยู่แล้ว) currentDateText ยังคำนวณไว้เหมือนเดิม (เผื่อใช้จุดอื่น) แค่ไม่ประกอบเข้า currentLineHtml
-  var currentDateText = currentStationEntryDate ? formatThaiDateOnly_(currentStationEntryDate) : '';
+  // currentStationEntryDate ยังคำนวณรับมาเหมือนเดิม (เผื่อใช้จุดอื่นในอนาคต) — แถบใหม่นี้ไม่ใช้วันที่ตัวนี้ตาม
+  // decision เดิม (2026-11-26 "ตัดบรรทัดวันที่ใต้ขั้นตอนปัจจุบันออก ซ้ำกับวันที่ผลการพิจารณา") ยังเป็นจริงต่อไป
 
-  var outcomeHtml = '';
+  var bannerTone = 'neutral';
+  var outcomeSegHtml = '';
+  var dateSegHtml = '';
+
   if (info.isSub) {
     var subKey = info.subStation ? info.subStation.station_key : '';
-    var tone = OWNER_RESULT_OUTCOME_[subKey] ? OWNER_RESULT_OUTCOME_[subKey].tone : info.subTone;
+    var outcomeInfo = OWNER_RESULT_OUTCOME_[subKey];
+    bannerTone = outcomeInfo ? outcomeInfo.tone : (fallbackToneMap[info.subTone] || 'neutral');
     var resultLabel = ownerLabelForStation_(info.subStation);
-    // 2026-11-26 ตามที่ผู้ใช้ขอ — ตัดกรอบ/พื้นสีหลังผลการพิจารณาออก (CSS .owner-result-badge.owner-result-outcome-*
-    // reset เป็น background/border:none เฉพาะ Banner นี้ — ไม่แตะ .owner-result-outcome ของ Timeline Step 3)
-    outcomeHtml = '<div class="owner-result-badge owner-result-outcome-' + tone + '">' +
-      '<span class="owner-result-outcome-icon">' + iconByTone[info.subTone] + '</span> ' + escapeHtml_(resultLabel) + '</div>';
-    // 2026-11-26 ตามที่ผู้ใช้ขอ — เปลี่ยน format วันที่ครบกำหนดจาก dd/mm/yyyy เป็นรูปแบบไทยย่อ (เช่น "25 ก.ย. 2569")
-    // ใช้ formatThaiDateOnly_ เดียวกับบรรทัดขั้นตอนปัจจุบันเดิม (ตัวกลาง, Utils.gs) ไม่สร้าง formatter ใหม่
+    outcomeSegHtml = '<span class="owner-status-banner-seg owner-status-banner-outcome">' +
+      '<span class="owner-status-banner-outcome-icon">' + iconByTone[info.subTone] + '</span> ' +
+      escapeHtml_(resultLabel) + '</span>';
+
+    // ข้อ 4 — วันครบกำหนดแก้ไขใช้ work.revision_due_date จริงที่เจ้าหน้าที่บันทึก (ห้ามคำนวณเอง) เหมือนเดิม
     var dueDateText = REVISION_DUE_DATE_STATE_KEYS_[subKey] ? formatThaiDateOnly_(work.revision_due_date) : '';
-    if (dueDateText) {
-      outcomeHtml += '<div class="owner-result-outcome-duedate">ภายในวันที่ :: ' + escapeHtml_(dueDateText) + '</div>';
+    // ข้อ 1 — ลบคำว่า "วันที่ผ่านขั้นตอนนี้ ::" ออก เหลือแค่ไอคอนปฏิทิน+วันที่ล้วนๆ (ไม่มีเวลา — formatThaiDateOnly_
+    // ตัดเวลาทิ้งอยู่แล้วเดิม) work.updated_at เดิม (ไม่ใช่ received_date ตามข้อ 5 "ห้ามนำวันที่รับผลงานมาแสดงแทน")
+    var updatedDateText = formatThaiDateOnly_(work.updated_at);
+    var dateText = dueDateText ? ('ภายในวันที่ ' + dueDateText) : updatedDateText;
+    if (dateText) {
+      dateSegHtml = '<span class="owner-status-banner-seg owner-status-banner-date">' +
+        '<span class="owner-status-banner-date-icon">&#128197;</span> ' + escapeHtml_(dateText) + '</span>';
     }
   }
 
-  // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 2 — ลบบรรทัด "วันที่ :: ..." กรณีทั่วไป (ซ้ำกับข้อมูลใน
-  // StatusHistory/Timeline อยู่แล้ว) เหลือเฉพาะ "วันที่ผ่านขั้นตอนนี้ :: ..." ตอนมีผลการพิจารณาจริง (info.isSub)
-  // เท่านั้น ไม่ลบวันที่จริงออกจาก StatusHistory/Audit Log/Database/Timeline ใดๆ
-  // 2026-11-26 ตามที่ผู้ใช้ขอ — เปลี่ยน format เป็นรูปแบบไทยย่อเดียวกับด้านบน (formatThaiDateOnly_)
-  var updatedDateText = formatThaiDateOnly_(work.updated_at);
-  var updatedLineHtml = (info.isSub && updatedDateText)
-    ? '<div class="owner-result-updated"><span class="owner-result-updated-label">วันที่ผ่านขั้นตอนนี้ ::</span> ' + escapeHtml_(updatedDateText) + '</div>'
-    : '';
-
   return '' +
-    '<div class="owner-result-card">' +
-    currentLineHtml +
-    outcomeHtml +
-    updatedLineHtml +
+    '<div class="owner-status-banner owner-status-banner-' + bannerTone + '">' +
+    '<span class="owner-status-banner-icon">&#128205;</span>' +
+    '<span class="owner-status-banner-seg owner-status-banner-step">ขั้นตอนปัจจุบัน: <strong>' + escapeHtml_(ownerStepLabel) + '</strong></span>' +
+    outcomeSegHtml + dateSegHtml +
     '</div>';
 }
 

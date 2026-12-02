@@ -5663,6 +5663,26 @@ var PUBLIC_CSS_ = '' +
   '.owner-result-badge.owner-result-outcome-pass,.owner-result-badge.owner-result-outcome-revision2,' +
   '.owner-result-badge.owner-result-outcome-revision3,.owner-result-badge.owner-result-outcome-fail{' +
   'background:none;border:none;padding:0;border-radius:0;}' +
+  // 2026-12-02 — requirement "Compact Current Status Banner": แถบเดียวบรรทัดเดียวแทนการ์ด 3 บรรทัดซ้อนเดิม
+  // (renderOwnerResultCard_, OwnerAuth.gs) คลาสใหม่ทั้งหมด ไม่แตะ .owner-result-* เดิม (ยังเก็บไว้ในไฟล์ตาม
+  // ธรรมเนียมโปรเจกต์ แค่เลิกเรียกใช้จากฟังก์ชันนี้) สีพื้นหลัง/ตัวอักษร 5 แบบตรงตาม Design System ที่ระบุเป๊ะ
+  '.owner-status-banner{display:flex;align-items:center;flex-wrap:wrap;gap:12px;border-radius:8px;' +
+  'padding:8px 12px;margin-bottom:16px;font-family:Sarabun,sans-serif;font-size:13.5px;font-weight:500;' +
+  'min-height:42px;box-sizing:border-box;}' +
+  '.owner-status-banner-icon{flex-shrink:0;font-size:1rem;line-height:1;}' +
+  '.owner-status-banner-seg{display:inline-flex;align-items:center;gap:4px;}' +
+  // เส้นแบ่งแนวตั้งบางๆ ระหว่างกลุ่มข้อมูล (ข้อ 2) — ใส่ที่ seg ถัดจากตัวแรกเท่านั้น (border-left ไม่ซ้อนกับ icon แรก)
+  '.owner-status-banner-seg + .owner-status-banner-seg{border-left:1px solid rgba(0,0,0,.15);padding-left:12px;}' +
+  '.owner-status-banner-step strong{font-weight:600;}' +
+  '.owner-status-banner-outcome-icon,.owner-status-banner-date-icon{display:inline-block;}' +
+  '.owner-status-banner-pass{background:#edf7ef;color:#196b43;}' +
+  '.owner-status-banner-revision2{background:#fff8e1;color:#946200;}' +
+  '.owner-status-banner-revision3{background:#fff0d5;color:#a65d00;}' +
+  '.owner-status-banner-fail{background:#fcecec;color:#b23a3a;}' +
+  '.owner-status-banner-neutral{background:#eef4f6;color:#1f3b54;}' +
+  // Mobile — อนุญาตขึ้นบรรทัดใหม่อย่างเป็นระเบียบ (ข้อ 6) ไม่ลดขนาดตัวอักษร เส้นแบ่งแนวตั้งไม่เหมาะกับแถวที่ตัดบรรทัด
+  // จึงเอาออกเฉพาะช่วงนี้ เว้นระยะด้วย gap ปกติแทน
+  '@media (max-width:480px){.owner-status-banner-seg + .owner-status-banner-seg{border-left:none;padding-left:0;}}' +
   // 2026-10-08 รอบ 12 — คลาสเดิมของรอบก่อน (ตัวใหญ่ "ขั้นตอนที่ N"/badge/คำบรรยายยาว) เลิกใช้ในหน้านี้แล้ว ไม่ได้
   // ลบ rule ทิ้ง (เผื่อใช้ที่อื่นภายหลัง): .owner-result-current-main, .owner-result-current-desc,
   // .owner-result-sub-label, .owner-result-head, .owner-result-icon*, .owner-result-main, .owner-result-desc
