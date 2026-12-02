@@ -176,11 +176,24 @@ function performStateTransition_(ss, user, e) {
  * เพิ่มอีกแถว ไม่แก้ไข/ลบแถวเดิมเลยสักแถว ให้ buildInspectionHistoryEvents_ (Views.gs) เห็นเป็นรอบตรวจสอบใหม่
  * ตามจริง (รอบที่ 3, 4, ... ต่อไปเรื่อยๆ ถ้าแก้ซ้ำ)
  */
+/**
+ * 2026-12-02 (รอบ 5) — requirement "Unified Create/Edit Pattern" PART C3/G2/G3: เดิมฟังก์ชันนี้รับแค่ new_to_state/
+ * note (ไม่มี action_date/book_no เลย — เขียน action_date=now()/book_no='' ตายตัวเสมอ) ตอนนี้ UI ฝั่ง Views.gs
+ * (ปุ่มดินสอแถว done ของ Step 2) ส่ง action_date/book_no/history_id มาด้วยเสมอ (ต้องกรอกทั้งคู่ตาม G2) แยก 2
+ * เส้นทางชัดเจนตาม G3:
+ *   กรณีที่ 1 "แก้ไขข้อมูลที่บันทึกผิด" (เลือกผลเดิม, new_to_state === current_station_key, มี history_id มาด้วย)
+ *     -> อัปเดต action_date/book_no ของแถว StatusHistory เดิมตรงๆ (updateSheetRowByKey_ เดิม — ไม่สร้างแถวใหม่,
+ *     ไม่เปลี่ยน current_station_key/current_status_public เลย) + AuditLog ตาม Pattern เดิมของ performEditStepDate_
+ *   กรณีที่ 2 "ตรวจสอบเอกสารใหม่" (เลือกผลอื่น) -> สร้าง transition + StatusHistory แถวใหม่ตามเดิมทุกประการ
+ *     (ไม่เขียนทับแถวเก่า) เปลี่ยนแค่ action_date/book_no จาก now()/'' ตายตัว เป็นค่าที่เจ้าหน้าที่กรอกจริง
+ */
 function performReviseInspectionResult_(ss, user, e) {
   var p = (e && e.parameter) || {};
   var workId = String(p.work_id || '').trim();
   var newToState = String(p.new_to_state || '').trim();
   var note = String(p.note || '').trim();
+  var historyId = String(p.history_id || '').trim();
+  var rawBookNo = String(p.book_no || '').trim();
 
   var work = findWorkById_(ss, workId);
   if (!work) return { ok: false, errors: ['ไม่พบงานที่ระบุ'] };
@@ -197,13 +210,32 @@ function performReviseInspectionResult_(ss, user, e) {
     return { ok: false, errors: ['ไม่มีสิทธิ์แก้ไขผลตรวจสอบเอกสาร'], work: work };
   }
 
+  var rawActionDate = String(p.action_date || '').trim();
+  if (!rawActionDate) return { ok: false, errors: ['กรุณาระบุวันที่ดำเนินการ'], work: work };
+  var actionDateObj = new Date(rawActionDate);
+  if (isNaN(actionDateObj.getTime())) return { ok: false, errors: ['วันที่ดำเนินการไม่ถูกต้อง'], work: work };
+
   var transition = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS))
     .filter(function (t) { return t.active && t.from_state === 's2' && t.to_state === newToState; })[0];
   if (!transition) return { ok: false, errors: ['ไม่พบตัวเลือกผลการตรวจสอบที่ระบุ'], work: work };
 
   if (transition.to_state === work.current_station_key) {
-    return { ok: true, work_id: work.work_id, resultLabel: transition.button_label, errors: [] }; // ผลเดิม ไม่ต้องทำอะไร
+    // กรณีที่ 1 — ผลเดิม แก้ไขแค่วันที่/เลขหนังสือของแถวเดิม ไม่สร้างประวัติใหม่ (G3 "ห้ามเขียนทับประวัติครั้งแรก"
+    // ตีความตรงข้าม คือห้ามสร้างซ้ำ ไม่ใช่ห้ามแก้แถวที่กำลังแก้อยู่ตรงๆ — เหมือน performEditStepDate_ เดิมทุกจุด)
+    if (!historyId) return { ok: true, work_id: work.work_id, resultLabel: transition.button_label, errors: [] };
+    var historySheet = ss.getSheetByName(SHEET.STATUS_HISTORY);
+    var oldRow = readSheetAsObjects_(historySheet).filter(function (h) { return h.history_id === historyId; })[0];
+    var updated = updateSheetRowByKey_(historySheet, 'history_id', historyId,
+      { action_date: actionDateObj, book_no: rawBookNo });
+    if (updated) {
+      writeAuditLog_(user.user_email, 'edit_inspection_result', work.work_id, 'action_date/book_no (s2)',
+        oldRow ? (formatDateDDMMYYYYBuddhist_(oldRow.action_date) + ' / ' + (oldRow.book_no || '')) : '',
+        rawActionDate + ' / ' + rawBookNo);
+    }
+    return { ok: true, work_id: work.work_id, resultLabel: transition.button_label, errors: [] };
   }
+
+  // กรณีที่ 2 — เปลี่ยนผลจริง (ครบถ้วน<->ไม่ครบถ้วน) ต้องมีหมายเหตุถ้า transition นี้ requires_note (เดิม)
   if (transition.requires_note && !note) {
     return { ok: false, errors: ['กรุณาระบุหมายเหตุ'], work: work };
   }
@@ -223,9 +255,9 @@ function performReviseInspectionResult_(ss, user, e) {
     history_id: Utilities.getUuid(), work_id: work.work_id, tracking_no: work.tracking_no, action: 'transition',
     from_station: 's2', to_station: newState.station_key,
     from_org: work.current_owner_org, to_org: newOwnerOrg,
-    action_by: user.user_email, action_by_org: user.organization, action_date: nowTs,
+    action_by: user.user_email, action_by_org: user.organization, action_date: actionDateObj,
     note: transition.button_label + (note ? ' — ' + note : ''),
-    revision_reasons: '', revision_due_date: '', attachment_url: '', created_at: nowTs, book_no: '',
+    revision_reasons: '', revision_due_date: '', attachment_url: '', created_at: nowTs, book_no: rawBookNo,
   });
 
   return { ok: true, work_id: work.work_id, resultLabel: transition.button_label, errors: [] };

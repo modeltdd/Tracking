@@ -2126,7 +2126,12 @@ var SWFT_INSPECT_POPOVER_SCRIPT_ = '' +
   'window.addEventListener("resize", closePopover);' +
   // auto-open popover ของตัวเลือกที่กดไปแล้วแต่บันทึกไม่ผ่าน (error) — [checked] คือ attribute ที่ parse จาก HTML
   // ตอนโหลดหน้า (isReopenOpt เดิม) ไม่ใช่ runtime .checked property เทียบเท่า data-auto-open ของกลไกเดิม
-  'var autoOpenRadio = document.querySelector("[data-popover-target][checked]");' +
+  // 2026-12-02 (รอบ 5) — ต้องกันไม่ให้ query ไปโดน radio "เดิม" ที่ preset checked ไว้ในพาเนลแก้ไข (ของ Step 2
+  // แถว done, .swft-inspect-edit-radios) ด้วย เพราะพาเนลนั้นซ่อนอยู่เฉยๆ จนกว่าจะกดดินสอ ไม่ใช่กรณี error-reopen
+  'var autoOpenRadio = null;' +
+  'document.querySelectorAll("[data-popover-target][checked]").forEach(function (r) {' +
+  'if (!r.closest(".swft-inspect-edit-radios")) { autoOpenRadio = r; }' +
+  '});' +
   'if (autoOpenRadio) {' +
   'var autoPopover = document.getElementById(autoOpenRadio.getAttribute("data-popover-target"));' +
   'if (autoPopover) {' +
@@ -2135,6 +2140,19 @@ var SWFT_INSPECT_POPOVER_SCRIPT_ = '' +
   'autoOpenRadio.scrollIntoView({ behavior: "smooth", block: "center" });' +
   '}' +
   '}' +
+  // 2026-12-02 (รอบ 5) — requirement "Unified Create/Edit Pattern" PART C3: กดไอคอนดินสอ (data-popover-target/
+  // -anchor บนปุ่มเอง) ต้องเปิด Popover ของตัวเลือกที่เลือกไว้แล้วทันที (ไม่ต้องกด radio ซ้ำ — คลิก radio ที่ checked
+  // อยู่แล้วไม่ fire "change" event) setTimeout เผื่อ STAFF_WORKFLOW_TOGGLE_SCRIPT_ (แสดงพาเนล radio ก่อน) ทำงาน
+  // เสร็จก่อน ให้ getBoundingClientRect() ของ radio อ่านตำแหน่งจริงถูกต้อง
+  'document.querySelectorAll(".swft-edit-icon-btn[data-popover-target]").forEach(function (btn) {' +
+  'btn.addEventListener("click", function () {' +
+  'var anchorId = btn.getAttribute("data-popover-anchor");' +
+  'var anchor = anchorId ? document.getElementById(anchorId) : null;' +
+  'var popover = document.getElementById(btn.getAttribute("data-popover-target"));' +
+  'if (!anchor || !popover) return;' +
+  'setTimeout(function () { closePopover(); positionPopover(anchor, popover); openPopover = popover; }, 0);' +
+  '});' +
+  '});' +
   '});' +
   '</script>';
 
@@ -2257,36 +2275,11 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       if ((rep.stationKey === 's7_2' || rep.stationKey === 's7_3') && work.revision_due_date) {
         resultCellHtml += '<div class="swft-result-due">ครบกำหนดแก้ไข: ' + escapeHtml_(formatDateDDMMYYYYBuddhist_(work.revision_due_date)) + '</div>';
       }
-      // 2026-11-26 — requirement 26/11/2569 PART A1/A3/A4: ย้ายปุ่ม "แก้ไข" มาไว้ที่ Step 2 (ใกล้ผลตรวจสอบ ใน
-      // คอลัมน์ "ผลการเลือก / รายละเอียด" ตามที่ระบุ) แทนที่ Step 3 เดิม — เปิดฟอร์มเลือกผลใหม่ (ครบถ้วน/ไม่ครบถ้วน
-      // + หมายเหตุ) reuse ปุ่ม/CSS .swft-inline-edit-btn เดียวกับที่ Step 3/7 ใช้อยู่แล้ว (ไม่สร้าง component ใหม่)
-      // Safety gate (ข้อ A4 "ต้องผ่านการตรวจสอบผลกระทบต่อ Workflow ก่อน"): อนุญาตแก้ไขย้อนหลังเฉพาะตอน
-      // current_station_key ยังเป็น s3_1/s3_2 ตรงๆ เท่านั้น (ยังไม่มีข้อมูล Step 3 ของตัวเองถูกบันทึกเลย — ปลอดภัย
-      // 100% ไม่กระทบอะไร) ถ้าเดินเลยไปแล้ว (s4 เป็นต้นไป) ไม่แสดงปุ่มนี้เลย (เขียนกลไกรองรับกรณีทั่วไปทุกจุดที่
-      // Workflow ไปไกลแล้วยังไม่ปลอดภัยพอ — เหมือนที่งดไว้ที่ Step 7 "ประเภท B" ก่อนหน้านี้)
-      if (n === 2) {
-        var s2StationDef = stationsMap['s2'];
-        var canEditInspection = s2StationDef && (isAdmin || user.organization === resolveResponsibleOrg_(s2StationDef, work));
-        var inspectionSafeToEdit = work.current_station_key === 's3_1' || work.current_station_key === 's3_2';
-        if (canEditInspection && inspectionSafeToEdit) {
-          var inspectEditPanelId = 'swft-inspect-edit-panel';
-          resultCellHtml += ' <button type="button" class="btn-outline swft-inline-edit-btn" data-wf-toggle="' + inspectEditPanelId + '">แก้ไข</button>' +
-            '<div class="wf-confirm wtbl-panel swft-inline-edit-panel" id="' + inspectEditPanelId + '">' +
-            '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form" style="border:none;padding:0;margin:0">' +
-            '<input type="hidden" name="form_action" value="revise_inspection_result">' +
-            '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
-            '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
-            '<div class="swft-branch-group" role="radiogroup" aria-label="แก้ไขผลการตรวจสอบเอกสาร">' +
-            '<label class="swft-branch-option"><input type="radio" name="new_to_state" value="s3_1"' + (rep.stationKey === 's3_1' ? ' checked' : '') + '><span>ครบถ้วน &rarr; ส่งเลขา</span></label>' +
-            '<label class="swft-branch-option"><input type="radio" name="new_to_state" value="s3_2"' + (rep.stationKey === 's3_2' ? ' checked' : '') + '><span>ไม่ครบถ้วน &rarr; ส่งคืนหน่วยงาน</span></label>' +
-            '</div>' +
-            '<div class="field"><label>หมายเหตุ (ถ้ามี)</label><textarea class="input" name="note" rows="2"></textarea></div>' +
-            '<div class="swft-inline-edit-actions">' +
-            '<button type="button" class="btn-outline wtbl-panel-cancel">ยกเลิก</button> ' +
-            '<button class="btn-primary" type="submit" data-loading-text="กำลังบันทึก...">บันทึก</button>' +
-            '</div></form></div>';
-        }
-      }
+      // 2026-12-02 (รอบ 5) — requirement "Unified Create/Edit Pattern" PART F1: ยกเลิกปุ่มข้อความ "แก้ไข" ที่ติดกับ
+      // ผลการตรวจสอบ (เดิมอยู่ที่นี่ตั้งแต่ 26/11/2569) ย้ายไปรวมเป็นไอคอนดินสอเดียวที่คอลัมน์สุดท้ายแทน (ดู branch
+      // 'done' ของ n===2 ด้านล่าง — editBtnHtml ใหม่เปิด Radio+Popover ชุดเดียวกับตอนบันทึกครั้งแรก ไม่ใช่ฟอร์ม
+      // ข้อความ+radio แบบเดิมอีกต่อไป) Safety gate (current_station_key ยังเป็น s3_1/s3_2 เท่านั้น) ยังคงเดิม
+      // ทุกประการ ย้ายไปคำนวณที่ branch ใหม่แทน
     }
 
     // 2026-11-19 — requirement "มาตรฐานตารางขั้นตอน" PART A/C: ชนิด field ของคอลัมน์ "วันที่ดำเนินการ"/"เลขหนังสือ"
@@ -2314,12 +2307,22 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       var repStationDef = stationsMap[rep.stationKey];
       var orgResp = repStationDef ? resolveResponsibleOrg_(repStationDef, work) : '';
       var canEditThis = isAdmin || (orgResp && user.organization === orgResp);
-      if (usesCheckbox) {
+      // 2026-12-02 (รอบ 5) — BUG FIX "Compact Workflow Row Layout" PART A1/E2: ผู้ใช้รายงานว่าแถว done ของ Step 2
+      // ยังโชว์ Checkbox "ดำเนินการแล้ว" + เลขหนังสือ "—" — Root Cause คือ STEP_FIELD_CONFIG_[2]={mode:'checkbox'}
+      // (ของเดิมตั้งแต่ก่อนมี Decision Hub ครบถ้วน/ไม่ครบถ้วน) ทำให้เข้า branch checkbox เสมอไม่ว่าจะมีวันที่/
+      // เลขหนังสือจริงบันทึกไว้แล้วหรือไม่ — Step 2 ไม่ใช่ checkbox step ความหมายจริงอีกต่อไปตั้งแต่กลายเป็น
+      // Decision Hub (ดูคอมเมนต์เดียวกันที่ branch 'current' ข้างล่าง) จึงกันไว้ไม่ให้เข้า branch checkbox สำหรับ
+      // n===2 โดยเฉพาะ (n อื่นที่ใช้ checkbox จริง 4/5/6 ไม่ถูกกระทบ) ให้ไปใช้ branch เดียวกับ step 3/7/8/9/10
+      // (Saved Value Component ro-value จริง + ปุ่มแก้ไขไอคอนดินสอ) แทน
+      if (usesCheckbox && n !== 2) {
         // Step 4-6 — PART E2 "แม้ไม่แสดงวันที่ใน UI แต่ backend เก็บ timestamp ได้ ห้ามเอามาแสดงในคอลัมน์นี้" —
         // แถว "เสร็จแล้ว" จึงโชว์แค่สถานะ checked ล้วนๆ ไม่มีวันที่ให้แก้ย้อนหลังเลยตามที่ระบุ
         dateInputHtml = '<label class="swft-checkbox-label"><input type="checkbox" class="swft-step-checkbox" checked disabled> ดำเนินการแล้ว</label>';
         bookNoCellHtml = '—';
       } else {
+        // n===2 ไม่มี book_no จริงจาก STEP_FIELD_CONFIG_ (usesBookNo=false เพราะ mode='checkbox') แต่มีข้อมูลจริง
+        // จาก Popover ใหม่แล้ว (action_date/book_no ผ่าน state_transition) — branch n===2 ด้านล่างอ่าน rep.bookNo
+        // ตรงๆ เอง ไม่พึ่ง usesBookNo (ซึ่งยังเป็น false ของเดิม ไม่กระทบ branch อื่นของ n เดียวกัน)
         // 2026-11-26 — requirement "แก้ BUG เลขหนังสือขั้นตอนที่ 3 ไม่บันทึก": root cause จริง — "วันที่/เลขหนังสือ
         // ของแถว done" (ด้านบน) อ่านจาก StatusHistory แถวที่ "พา work เข้าสู่ station ในกลุ่มนี้" (arrival) เสมอ
         // แต่กลุ่ม step 3 (s3/s3_1/s3_2/s3_3) ถูกเข้าสู่ครั้งแรกผ่านการตัดสินที่ step 2 (s2_s3_1/s2_s3_2 — ตั้งใจ
@@ -2344,8 +2347,67 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         // data-wf-toggle/.wtbl-panel เดิมทั้งระบบ ไม่สร้าง toggle ใหม่) — <input> เดิมทั้งคู่ (name="action_date_
         // <id>"/"book_no_<id>", form="swfg-form") ยังอยู่ในหน้าเหมือนเดิมทุกประการข้างในพาเนลที่ซ่อนอยู่ ไม่กระทบ
         // SWFT_DIRTY_SCRIPT_/performEditStepDate_/AuditLog ใดๆ เลย (querySelectorAll เจอ input แม้ถูกซ่อนด้วย CSS)
-        var editPanelId = 'swft-editpanel-' + rep.historyId;
         var dateDisplayText = isoVal ? formatDateDDMMYYYYBuddhist_(rep.enteredAt) : '—';
+
+        if (n === 2) {
+          // 2026-12-02 (รอบ 5) — requirement "Unified Create/Edit Pattern" PART C3/F1: แถว done ของ Step 2 ใช้ไอคอน
+          // ดินสอเดียว (ไม่มีปุ่มข้อความ "แก้ไข" ติดกับผลตรวจสอบอีกแล้ว) เปิด Radio 2 ตัวเลือกเดิม (ครบถ้วน/
+          // ไม่ครบถ้วน) พรีเซ็ตตัวที่เลือกไว้แล้ว + เปิด Popover ของตัวเลือกนั้นทันที (data-popover-target/-anchor
+          // บนปุ่มดินสอเอง, auto-open เพิ่มใน SWFT_INSPECT_POPOVER_SCRIPT_) reuse Popup Component เดียวกับตอน
+          // บันทึกครั้งแรกเป๊ะ (.swft-inspect-popover) — ไม่สร้างฟอร์มคนละชุด (PART C1 "ห้ามสร้างฟอร์มคนละชุด")
+          // ตัวเลือกเดิม (isCurrentOpt) ส่ง history_id ไปด้วย -> performReviseInspectionResult_ (Actions.gs) ใช้
+          // แก้ไข StatusHistory แถวเดิม (G3 กรณีที่ 1 "แก้ไขข้อมูลที่บันทึกผิด" ไม่สร้างประวัติใหม่) ตัวเลือกอื่น
+          // (เปลี่ยนผล) ไม่ส่ง history_id -> handler เดิมสร้าง transition ใหม่ตามปกติ (G3 กรณีที่ 2) คนละ Save
+          // Handler กันชัดเจนตาม PART G3 แต่ใช้ Form Component หน้าตาเดียวกัน (ตรวจสิทธิ์/safety gate เดิมทั้งหมด
+          // — current_station_key ต้องยังเป็น s3_1/s3_2 เท่านั้นเหมือนเดิมทุกประการ)
+          var s2StationDefForEdit = stationsMap['s2'];
+          var canEditInspection2 = s2StationDefForEdit && (isAdmin || user.organization === resolveResponsibleOrg_(s2StationDefForEdit, work));
+          var inspectionSafeToEdit2 = work.current_station_key === 's3_1' || work.current_station_key === 's3_2';
+          var inspectEditRadiosHtml = '';
+          if (canEditInspection2 && inspectionSafeToEdit2) {
+            var editRadiosPanelId = 'swft-inspect-edit-radios-' + rep.historyId;
+            var s2OutTransitions = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS))
+              .filter(function (t) { return t.active && t.from_state === 's2'; });
+            var anchorPopoverId = '', anchorRadioId = '';
+            var optionsHtml = '';
+            s2OutTransitions.forEach(function (t) {
+              var isCurrentOpt = t.to_state === rep.stationKey;
+              var popoverId = 'swft-inspect-edit-popover-' + rep.historyId + '-' + t.transition_id;
+              var radioId = 'swft-inspect-edit-radio-' + rep.historyId + '-' + t.transition_id;
+              if (isCurrentOpt) { anchorPopoverId = popoverId; anchorRadioId = radioId; }
+              optionsHtml += '<label class="swft-branch-option"><input type="radio" id="' + escapeHtml_(radioId) + '"' +
+                ' name="swft_edit_branch_2_' + escapeHtml_(rep.historyId) + '" value="' + escapeHtml_(t.transition_id) + '"' +
+                ' data-popover-target="' + escapeHtml_(popoverId) + '"' + (isCurrentOpt ? ' checked' : '') + '>' +
+                '<span>' + escapeHtml_(t.button_label) + '</span></label>' +
+                '<div class="swft-inspect-popover" id="' + escapeHtml_(popoverId) + '" role="dialog"' +
+                ' aria-label="แก้ไขข้อมูล ' + escapeHtml_(t.button_label) + '">' +
+                '<form method="post" target="_top" action="' + baseUrl + '" style="display:flex;align-items:center;gap:6px;margin:0;">' +
+                '<input type="hidden" name="form_action" value="revise_inspection_result">' +
+                '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
+                '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
+                '<input type="hidden" name="new_to_state" value="' + escapeHtml_(t.to_state) + '">' +
+                (isCurrentOpt ? '<input type="hidden" name="history_id" value="' + escapeHtml_(rep.historyId) + '">' : '') +
+                '<input class="swft-inspect-popover-input swft-inspect-popover-date" type="date" name="action_date"' +
+                ' placeholder="วันที่ดำเนินการ" aria-label="วันที่ดำเนินการ"' +
+                ' value="' + escapeHtml_(isCurrentOpt ? isoVal : formatDateYYYYMMDD_(now_())) + '" required>' +
+                '<input class="swft-inspect-popover-input swft-inspect-popover-bookno" type="text" name="book_no"' +
+                ' placeholder="เลขหนังสือ" aria-label="เลขหนังสือ" value="' + escapeHtml_(isCurrentOpt ? (rep.bookNo || '') : '') + '" required>' +
+                (t.requires_note ? '<input class="swft-inspect-popover-input swft-inspect-popover-note" type="text" name="note"' +
+                  ' placeholder="หมายเหตุ" aria-label="หมายเหตุ">' : '') +
+                '<button class="swft-inspect-popover-save" type="submit" data-loading-text="...">บันทึก</button>' +
+                '<button class="swft-inspect-popover-close" type="button" aria-label="ปิด">&times;</button>' +
+                '</form></div>';
+            });
+            inspectEditRadiosHtml = '<div class="wtbl-panel swft-inspect-edit-radios" id="' + escapeHtml_(editRadiosPanelId) + '">' +
+              '<div class="swft-branch-group" role="radiogroup" aria-label="แก้ไขผลการตรวจสอบเอกสาร">' + optionsHtml + '</div></div>';
+            editBtnHtml = '<button type="button" class="swft-icon-btn swft-edit-icon-btn" data-wf-toggle="' + escapeHtml_(editRadiosPanelId) + '"' +
+              ' data-popover-target="' + escapeHtml_(anchorPopoverId) + '" data-popover-anchor="' + escapeHtml_(anchorRadioId) + '"' +
+              ' aria-label="แก้ไขข้อมูล" title="แก้ไขข้อมูล" aria-expanded="false">&#9999;</button>';
+          }
+          dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + inspectEditRadiosHtml;
+          bookNoCellHtml = '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>';
+        } else {
+        var editPanelId = 'swft-editpanel-' + rep.historyId;
         // 2026-11-26 — requirement 26/11/2569 PART B3/B5: Step 3 เท่านั้นที่ไม่แสดงปุ่ม "แก้ไข" อีกต่อไป (ย้ายไป
         // Step 2 แทนตาม PART A1) ไม่ได้ลบ performEditStepDate_/กลไกแก้ไขทิ้ง (PART F "ห้ามลบ Backend Edit
         // Function") แค่ไม่ render ปุ่ม+พาเนลของ Step 3 โดยเฉพาะ (n===3) ขั้นตอนอื่น (7/8/9/10) ที่ใช้ branch
@@ -2377,6 +2439,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         bookNoCellHtml = usesBookNo
           ? '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>'
           : '—';
+        }
       }
     } else if (state === 'current' && model.eligibleTransitions.length === 1) {
       if (usesCheckbox) {
@@ -2429,7 +2492,11 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required>' +
           '<input class="swft-inspect-popover-input swft-inspect-popover-bookno" type="text" name="book_no"' +
           ' placeholder="เลขหนังสือ" aria-label="เลขหนังสือ"' +
-          ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.book_no || '') : '') + '">' +
+          ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.book_no || '') : '') + '" required>' +
+          // 2026-12-02 (รอบ 5) — requirement "Unified Create/Edit Pattern" PART G2 "ให้วันที่และเลขหนังสือเป็น
+          // ข้อมูลที่ต้องกรอกทั้งกรณีครบถ้วนและไม่ครบถ้วน" — เพิ่ม required ฝั่ง client ให้เลขหนังสือด้วย (เดิมมีแค่
+          // วันที่) ไม่กระทบ performStateTransition_ (ไม่ได้บังคับฝั่ง server เพิ่ม เพราะกระทบ currentRequiresBookNo
+          // ของทุก step ร่วมกัน เกินขอบเขตที่ระบุไว้สำหรับรอบนี้ — required ฝั่ง client พอเพียงพอสำหรับ UX ปกติ)
           // ข้อ 2 ของ Mockup ไม่มีช่องหมายเหตุในบรรทัดเดียว แต่ transition "ไม่ครบถ้วน" (s2_s3_2) requires_note=true
           // จริงฝั่ง backend (performStateTransition_, Actions.gs บรรทัด "กรุณาระบุหมายเหตุ") ถ้าตัด input นี้ทิ้ง
           // ตามภาพเป๊ะ จะกดบันทึกไม่ผ่านเลยสักครั้ง (บั๊กใหม่ที่หนักกว่าเดิม) จึงคงช่องนี้ไว้เฉพาะตัวเลือกที่
@@ -6345,6 +6412,11 @@ PUBLIC_CSS_ += '' +
   // 2026-12-02 (รอบ 4) — requirement "Single-line Evaluation Popup" ข้อ 4: ช่องวันครบกำหนดแก้ไข (เฉพาะผล
   // แก้ไข 2/6 เดือน ของ Step 7 — reuse Popup Component เดียวกัน ไม่ใช่ popup ใหม่) กว้างเท่าเลขหนังสือตามที่ระบุ
   '.swft-inspect-popover-duedate{width:150px;}' +
+  // 2026-12-02 (รอบ 5) — requirement "Unified Create/Edit Pattern" PART C3: panel ที่ไอคอนดินสอของ Step 2 (แถว
+  // done) เปิด/ปิด — ซ่อนเริ่มต้นด้วยคลาสของตัวเองโดยตรง (ไม่พึ่ง .wf-confirm เพราะ .swft-branch-group ประกาศทีหลัง
+  // ในสไตล์ชีตนี้ จะชนะ cascade แล้วบังคับ display:flex ทับ .wf-confirm{display:none} เดิมจนซ่อนไม่ได้) ตัว
+  // .swft-branch-group ที่อยู่ข้างในยังคุม layout ของ radio ปกติเหมือน Create Mode ทุกประการ
+  '.swft-inspect-edit-radios{display:none;margin-top:4px;}' +
   '.swft-inspect-popover-save{flex:0 0 65px;width:65px;height:32px;box-sizing:border-box;border-radius:6px;' +
   'border:none;background:var(--teal);color:#fff;font-size:13px;font-family:Sarabun,sans-serif;cursor:pointer;' +
   'padding:0;}' +
