@@ -2147,12 +2147,17 @@ var SWFT_INSPECT_POPOVER_SCRIPT_ = '' +
   'popover.style.left = left + "px";' +
   'popover.style.top = top + "px";' +
   '}' +
+  // 2026-12-03 — BUG FIX "Popup ต้องไม่บังข้อความ Radio ที่เลือก... อ้างอิงขอบขวาของ Option Container ไม่ใช่
+  // ตำแหน่งวงกลม Radio": เดิม positionPopover(radio, ...) ใช้ bounding rect ของ <input type="radio"> ตรงๆ (วงกลม
+  // เล็กต้นแถว) ทำให้ popup เปิดมาทับข้อความ "ผ่าน"/"ครบถ้วน" ทันที — เปลี่ยนเป็น anchor ที่ .swft-branch-option
+  // (label ที่ครอบทั้งวงกลม+ข้อความ) เสมอ กระทบทั้ง n===2/n===7 เท่าๆ กัน (ใช้ script เดียวกัน) แก้จุดเดียวได้ทั้งคู่
+  'function optionAnchor(radio) { return radio.closest(".swft-branch-option") || radio; }' +
   'document.querySelectorAll("[data-popover-target]").forEach(function (radio) {' +
   'radio.addEventListener("change", function () {' +
   'var popover = document.getElementById(radio.getAttribute("data-popover-target"));' +
   'if (!popover) return;' +
   'closePopover();' +
-  'positionPopover(radio, popover);' +
+  'positionPopover(optionAnchor(radio), popover);' +
   'openPopover = popover;' +
   'var firstInput = popover.querySelector("input");' +
   'if (firstInput) { firstInput.focus(); }' +
@@ -2176,7 +2181,7 @@ var SWFT_INSPECT_POPOVER_SCRIPT_ = '' +
   'if (autoOpenRadio) {' +
   'var autoPopover = document.getElementById(autoOpenRadio.getAttribute("data-popover-target"));' +
   'if (autoPopover) {' +
-  'positionPopover(autoOpenRadio, autoPopover);' +
+  'positionPopover(optionAnchor(autoOpenRadio), autoPopover);' +
   'openPopover = autoPopover;' +
   'autoOpenRadio.scrollIntoView({ behavior: "smooth", block: "center" });' +
   '}' +
@@ -2188,10 +2193,10 @@ var SWFT_INSPECT_POPOVER_SCRIPT_ = '' +
   'document.querySelectorAll(".swft-edit-icon-btn[data-popover-target]").forEach(function (btn) {' +
   'btn.addEventListener("click", function () {' +
   'var anchorId = btn.getAttribute("data-popover-anchor");' +
-  'var anchor = anchorId ? document.getElementById(anchorId) : null;' +
+  'var anchorRadio = anchorId ? document.getElementById(anchorId) : null;' +
   'var popover = document.getElementById(btn.getAttribute("data-popover-target"));' +
-  'if (!anchor || !popover) return;' +
-  'setTimeout(function () { closePopover(); positionPopover(anchor, popover); openPopover = popover; }, 0);' +
+  'if (!anchorRadio || !popover) return;' +
+  'setTimeout(function () { closePopover(); positionPopover(optionAnchor(anchorRadio), popover); openPopover = popover; }, 0);' +
   '});' +
   '});' +
   '});' +
@@ -2447,12 +2452,49 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           }
           dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + inspectEditRadiosHtml;
           bookNoCellHtml = '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>';
+        } else if (n === 7) {
+          // 2026-12-03 — requirement "STRICT IMPLEMENTATION AUDIT & BUG FIX — Floating Label Evaluation Popup"
+          // PART I "Create Mode และ Edit Mode ต้องใช้ Floating Label Design เดียวกัน ห้ามใช้ Renderer เก่าใน Edit
+          // Mode": เดิม n===7 แถว done ใช้ branch เดียวกับ step 3/8/9/10 (.field/.input แนวตั้ง, data-wf-toggle
+          // ธรรมดา ไม่ลอย) — แยกออกมาเฉพาะ n===7 reuse .swft-eval-field/.swft-eval-popover ตัวเดียวกับ Create Mode
+          // เป๊ะ (field name/wording เดียวกัน: วันที่รับหนังสือ/เลขหนังสือ/วันที่คาดว่าจะแล้วเสร็จ)
+          //
+          // ไม่มีปุ่ม "บันทึก" ของตัวเองในพาเนลนี้ (ต่างจาก Create Mode ที่มี) เพราะนี่คือ "แก้ไขค่าที่มีอยู่แล้ว
+          // โดยไม่เปลี่ยนผล/ไม่สร้าง transition ใหม่" (เหมือน step 3/8/9/10 เดิมทุกประการ) field ผูกกับ #swfg-form
+          // เดิม (form="swfg-form", name เดิม action_date_<id>/book_no_<id>/revision_due_date_<id>) บันทึกผ่าน
+          // Floating Save Button (เพิ่มรอบก่อน SWFG_FAB_SAVE_SCRIPT_) ที่สร้างมาเพื่อกรณีนี้โดยเฉพาะอยู่แล้ว ไม่ใช่
+          // สร้าง Save Handler ซ้ำ (ยังเรียก performEditStepDate_/performSetRevisionDueDate_ เดิมทุกประการ)
+          var editPanelId7 = 'swft-eval-editpanel-' + rep.historyId;
+          var editBtnId7 = 'swft-eval-editbtn-' + rep.historyId;
+          editBtnHtml = canEditThis
+            ? '<button type="button" id="' + escapeHtml_(editBtnId7) + '" class="swft-icon-btn swft-edit-icon-btn" ' +
+              'data-popover-target="' + escapeHtml_(editPanelId7) + '" data-popover-anchor="' + escapeHtml_(editBtnId7) + '" ' +
+              'aria-label="แก้ไขข้อมูล" title="แก้ไขข้อมูล" aria-expanded="false">&#9999;</button>'
+            : '';
+          var dueDateIso7 = formatDateYYYYMMDD_(work.revision_due_date);
+          var inlineEditPanelHtml7 = '<div class="swft-inspect-popover swft-eval-popover" id="' + escapeHtml_(editPanelId7) + '" role="dialog" aria-label="แก้ไขข้อมูลผลการพิจารณา">' +
+            '<div class="swft-eval-field swft-eval-date-field">' +
+            '<input id="swft-eval-date-edit-' + escapeHtml_(rep.historyId) + '" type="date" class="swft-inspect-popover-input input swfg-input" form="swfg-form"' +
+            ' name="action_date_' + escapeHtml_(rep.historyId) + '" value="' + escapeHtml_(isoVal) + '" data-original="' + escapeHtml_(isoVal) + '"' + (canEditThis ? '' : ' disabled') + '>' +
+            '<label for="swft-eval-date-edit-' + escapeHtml_(rep.historyId) + '">วันที่รับหนังสือ</label></div>' +
+            '<div class="swft-eval-field swft-eval-bookno-field">' +
+            '<input id="swft-eval-bookno-edit-' + escapeHtml_(rep.historyId) + '" type="text" class="swft-inspect-popover-input input swfg-input" form="swfg-form"' +
+            ' name="book_no_' + escapeHtml_(rep.historyId) + '" value="' + escapeHtml_(rep.bookNo || '') + '" data-original="' + escapeHtml_(rep.bookNo || '') + '"' + (canEditThis ? '' : ' disabled') + '>' +
+            '<label for="swft-eval-bookno-edit-' + escapeHtml_(rep.historyId) + '">เลขหนังสือ</label></div>' +
+            (REVISION_DUE_DATE_STATE_KEYS_[rep.stationKey] ? '<div class="swft-eval-field swft-eval-duedate-field">' +
+              '<input id="swft-eval-duedate-edit-' + escapeHtml_(rep.historyId) + '" type="date" class="swft-inspect-popover-input input swfg-input" form="swfg-form"' +
+              ' name="revision_due_date_' + escapeHtml_(rep.historyId) + '" value="' + escapeHtml_(dueDateIso7) + '" data-original="' + escapeHtml_(dueDateIso7) + '"' + (canEditThis ? '' : ' disabled') + '>' +
+              '<label for="swft-eval-duedate-edit-' + escapeHtml_(rep.historyId) + '">วันที่คาดว่าจะแล้วเสร็จ</label></div>' : '') +
+            '<button type="button" class="swft-inspect-popover-close swft-eval-close" aria-label="ปิด">&times;</button>' +
+            '</div>';
+          dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + inlineEditPanelHtml7;
+          bookNoCellHtml = '<span class="ro-value swft-readonly-cell">' + (rep.bookNo ? escapeHtml_(rep.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>';
         } else {
         var editPanelId = 'swft-editpanel-' + rep.historyId;
         // 2026-11-26 — requirement 26/11/2569 PART B3/B5: Step 3 เท่านั้นที่ไม่แสดงปุ่ม "แก้ไข" อีกต่อไป (ย้ายไป
         // Step 2 แทนตาม PART A1) ไม่ได้ลบ performEditStepDate_/กลไกแก้ไขทิ้ง (PART F "ห้ามลบ Backend Edit
-        // Function") แค่ไม่ render ปุ่ม+พาเนลของ Step 3 โดยเฉพาะ (n===3) ขั้นตอนอื่น (7/8/9/10) ที่ใช้ branch
-        // เดียวกันนี้ไม่ถูกกระทบ ยังมีปุ่มแก้ไขตามเดิมทุกประการ
+        // Function") แค่ไม่ render ปุ่ม+พาเนลของ Step 3 โดยเฉพาะ (n===3) ขั้นตอนอื่น (8/9/10 — 7 แยกไปข้างบนแล้ว)
+        // ที่ใช้ branch เดียวกันนี้ไม่ถูกกระทบ ยังมีปุ่มแก้ไขตามเดิมทุกประการ
         var showInlineEdit = n !== 3;
         editBtnHtml = (showInlineEdit && canEditThis)
           ? '<button type="button" class="swft-icon-btn swft-edit-icon-btn" data-wf-toggle="' + escapeHtml_(editPanelId) + '" aria-label="แก้ไขข้อมูล" title="แก้ไขข้อมูล" aria-expanded="false">&#9999;</button>'
@@ -2465,15 +2507,6 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           (usesBookNo ? '<div class="field"><label>เลขหนังสือ</label>' +
             '<input type="text" class="input swfg-input" form="swfg-form" name="book_no_' + escapeHtml_(rep.historyId) + '"' +
             ' value="' + escapeHtml_(rep.bookNo || '') + '" data-original="' + escapeHtml_(rep.bookNo || '') + '"' + (canEditThis ? '' : ' disabled') + '></div>' : '') +
-          // 2026-11-26 — requirement "Step 7 แก้ไขข้อมูลเหมือน Step 3" ข้อ 7 ประเภท A (แก้รายละเอียด ไม่เปลี่ยน
-          // current_state): เพิ่มช่องวันที่ครบกำหนดแก้ไขในพาเนลแก้ไขเดียวกัน เฉพาะ step ที่ resolve แล้วเป็น
-          // s7_2/s7_3 จริง (REVISION_DUE_DATE_STATE_KEYS_ เดิม — ไม่สร้างเงื่อนไขใหม่) ผูกกับ work.revision_due_date
-          // ตรงๆ (ค่าเดียวที่ Owner View ใช้แสดง "ครบกำหนดแก้ไข" — แก้ที่นี่แล้ว Owner View เห็นค่าล่าสุดทันทีตามข้อ
-          // 17 โดยไม่ต้องแก้ Owner View เลย) บันทึกผ่าน performSetRevisionDueDate_ เดิม (performSaveAllStepDates_,
-          // Actions.gs) ไม่สร้าง Save Handler ใหม่
-          (REVISION_DUE_DATE_STATE_KEYS_[rep.stationKey] ? '<div class="field"><label>วันที่ครบกำหนดการแก้ไข</label>' +
-            '<input type="date" class="input swfg-input" form="swfg-form" name="revision_due_date_' + escapeHtml_(rep.historyId) + '"' +
-            ' value="' + escapeHtml_(formatDateYYYYMMDD_(work.revision_due_date)) + '" data-original="' + escapeHtml_(formatDateYYYYMMDD_(work.revision_due_date)) + '"' + (canEditThis ? '' : ' disabled') + '></div>' : '') +
           '</div>');
         dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText) + '</span>' + inlineEditPanelHtml;
         // 2026-11-26 — B9 "ข้อมูลเดิมที่เลขหนังสือว่าง ให้แสดง 'ยังไม่ได้บันทึกเลขหนังสือ' ห้ามสร้างเลขหนังสือขึ้นเอง"
@@ -2560,13 +2593,20 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       dateInputHtml += '</div>';
       bookNoCellHtml = '—'; // เลขหนังสือกรอกใน Popover ของแต่ละตัวเลือกแล้ว ไม่ซ้ำคอลัมน์นี้ (เหมือน branch อื่น)
     } else if (state === 'current' && model.eligibleTransitions.length > 1 && n === 7) {
-      // 2026-12-02 (รอบ 4) — requirement "Single-line Evaluation Popup": ข้อ 11 "Reuse Popup Component จากขั้นตอน
-      // ตรวจสอบเอกสาร แต่ห้ามแก้ไขพฤติกรรมของขั้นตอนตรวจสอบเอกสารที่ใช้งานได้อยู่แล้ว" — เพิ่ม branch ใหม่เฉพาะ
-      // n===7 แยกจาก branch ของ n===2 ข้างบนโดยสิ้นเชิง (ไม่แก้ branch นั้นแม้แต่ตัวอักษรเดียว) แต่ reuse CSS
-      // (.swft-inspect-popover*) และสคริปต์ (SWFT_INSPECT_POPOVER_SCRIPT_) ตัวเดียวกันตรงๆ ตามที่ระบุ — สคริปต์เดิม
-      // เขียนแบบ generic อยู่แล้ว (เลือกทุก [data-popover-target] ไม่ผูกกับ n ใดเจาะจง) จึงไม่ต้องแก้สคริปต์เลย
-      // แม้แต่บรรทัดเดียวก็ใช้ได้กับ n===7 ทันที — WORKFLOW_TRANSITIONS_SEED ยืนยันแล้วว่า s7_s7_1..s7_s7_4 ทุกตัว
-      // requires_note=false (ไม่มีช่องหมายเหตุใน Popup นี้เลย ตรง Mockup ทั้ง 4 กรณีเป๊ะ ไม่ใช่การเดา)
+      // 2026-12-03 — requirement "STRICT IMPLEMENTATION AUDIT & BUG FIX — Floating Label Evaluation Popup":
+      // ตรวจ Source Code จริงแล้วพบว่า Popup ของ n===7 (เพิ่มรอบก่อน commit b8a32b5) เป็นแบบ Placeholder ล้วนๆ
+      // (ตามสเปค "Single-line Evaluation Popup" รอบนั้นที่ขอไว้ชัดเจนว่า "ไม่ต้องมี Label...ใช้ Placeholder แทน")
+      // ไม่มี Floating Label เลยสักช่อง — ไม่ตรงกับสเปค "Floating Label" รอบนี้ที่ส่งมา ไม่ใช่ของเก่าที่เคยทำแล้ว
+      // พังไป (ยืนยันจาก commit message/โค้ดจริง ไม่เดา) จึงเป็นการ "สร้าง Floating Label ครั้งแรก" ของ n===7 ไม่ใช่
+      // bug fix ของของเดิม — เพิ่มคลาส swft-eval-* ใหม่ scoped เฉพาะ n===7 เท่านั้น (ครอบด้วย .swft-eval-popover
+      // อีกชั้นคู่กับ .swft-inspect-popover เดิม) ไม่แก้ .swft-inspect-popover-* เดิมที่ n===2 (ขั้นตอนตรวจสอบ
+      // เอกสาร) ยังใช้อยู่แม้แต่บรรทัดเดียว (PART M "ห้ามแก้ไขขั้นตอนตรวจสอบเอกสาร")
+      //
+      // บั๊กจริงอีกจุดที่พบจากโค้ด (PART G "Popup ต้องไม่บังข้อความ Radio ที่เลือก... อ้างอิงขอบขวาของ Option
+      // Container ไม่ใช่ตำแหน่งวงกลม Radio"): SWFT_INSPECT_POPOVER_SCRIPT_ เดิม positionPopover(radio, popover)
+      // ใช้ bounding rect ของ <input type="radio"> ตรงๆ (วงกลมเล็กๆ ต้นแถว) ไม่ใช่ของทั้งแถว .swft-branch-option
+      // (วงกลม+ข้อความ) ทำให้ popup เปิดมาทับข้อความ "ผ่าน"/"แก้ไข 2 เดือน" ทันที — แก้ที่ตัวสคริปต์ (ใช้ร่วมกับ
+      // n===2 ด้วย แก้จุดเดียวได้ประโยชน์ทั้งคู่ ไม่ใช่การแก้ Business Logic ขั้นตอนตรวจสอบเอกสารแต่อย่างใด)
       dateInputHtml = '<div class="swft-branch-group" role="radiogroup" aria-label="เลือกผลการพิจารณา">';
       model.eligibleTransitions.forEach(function (t) {
         var panelId = 'swft-inspect-popover-' + t.transition_id;
@@ -2575,25 +2615,36 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         // ที่ Step 7 แบบ Layout เดิมก็ใช้ชี้จุดนี้อยู่แล้ว ไม่สร้างเงื่อนไขใหม่) ห้ามคำนวณวันที่เอง — ปล่อยว่างให้
         // เจ้าหน้าที่เลือกจาก Date Picker เองเสมอ (ไม่ต่างจาก Layout เดิม)
         var needsDueDate = REVISION_DUE_DATE_STATE_KEYS_[t.to_state];
+        var dateFieldId = 'swft-eval-date-' + t.transition_id;
+        var bookNoFieldId = 'swft-eval-bookno-' + t.transition_id;
+        var dueDateFieldId = 'swft-eval-duedate-' + t.transition_id;
 
-        var popoverHtml = '<div class="swft-inspect-popover" id="' + escapeHtml_(panelId) + '"' +
+        // PART D — Label element จริง เชื่อมด้วย for/id ตรงกับ input (ไม่ใช่ placeholder ล้วนๆ อีกต่อไป) แสดง
+        // อยู่บนขอบ input ตลอดเวลา (CSS position:absolute คงที่ ไม่ผูกกับ :focus/:placeholder-shown เลย จึงไม่มี
+        // ทางหายไม่ว่าก่อน/ระหว่าง/หลังกรอกข้อมูลตามที่ระบุ PART D ข้อสุดท้าย)
+        var popoverHtml = '<div class="swft-inspect-popover swft-eval-popover" id="' + escapeHtml_(panelId) + '"' +
           (isReopenOpt ? ' data-auto-open="1"' : '') + ' role="dialog" aria-label="กรอกข้อมูล ' + escapeHtml_(t.button_label) + '">' +
-          '<form method="post" target="_top" action="' + baseUrl + '" style="display:flex;align-items:center;gap:6px;margin:0;">' +
+          '<form method="post" target="_top" action="' + baseUrl + '" style="display:flex;align-items:center;gap:8px;margin:0;">' +
           '<input type="hidden" name="form_action" value="state_transition">' +
           '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
           '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
           '<input type="hidden" name="transition_id" value="' + escapeHtml_(t.transition_id) + '">' +
-          '<input class="swft-inspect-popover-input swft-inspect-popover-date" type="date" name="action_date"' +
-          ' placeholder="วันที่รับหนังสือ" aria-label="วันที่รับหนังสือ"' +
+          '<div class="swft-eval-field swft-eval-date-field">' +
+          '<input id="' + escapeHtml_(dateFieldId) + '" class="swft-inspect-popover-input swft-inspect-popover-date" type="date" name="action_date"' +
+          ' aria-label="วันที่รับหนังสือ"' +
           ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required>' +
-          '<input class="swft-inspect-popover-input swft-inspect-popover-bookno" type="text" name="book_no"' +
-          ' placeholder="เลขหนังสือ" aria-label="เลขหนังสือ"' +
-          ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.book_no || '') : '') + '">' +
-          (needsDueDate ? '<input class="swft-inspect-popover-input swft-inspect-popover-duedate" type="date" name="revision_due_date"' +
-            ' placeholder="วันที่ครบกำหนดแก้ไข" aria-label="วันที่ครบกำหนดแก้ไข"' +
-            ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.revision_due_date || '') : '') + '" required>' : '') +
-          '<button class="swft-inspect-popover-save" type="submit" data-loading-text="...">บันทึก</button>' +
-          '<button class="swft-inspect-popover-close" type="button" aria-label="ปิด">&times;</button>' +
+          '<label for="' + escapeHtml_(dateFieldId) + '">วันที่รับหนังสือ</label></div>' +
+          '<div class="swft-eval-field swft-eval-bookno-field">' +
+          '<input id="' + escapeHtml_(bookNoFieldId) + '" class="swft-inspect-popover-input swft-inspect-popover-bookno" type="text" name="book_no"' +
+          ' aria-label="เลขหนังสือ" value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.book_no || '') : '') + '">' +
+          '<label for="' + escapeHtml_(bookNoFieldId) + '">เลขหนังสือ</label></div>' +
+          (needsDueDate ? '<div class="swft-eval-field swft-eval-duedate-field">' +
+            '<input id="' + escapeHtml_(dueDateFieldId) + '" class="swft-inspect-popover-input swft-inspect-popover-duedate" type="date" name="revision_due_date"' +
+            ' aria-label="วันที่คาดว่าจะแล้วเสร็จ"' +
+            ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.revision_due_date || '') : '') + '" required>' +
+            '<label for="' + escapeHtml_(dueDateFieldId) + '">วันที่คาดว่าจะแล้วเสร็จ</label></div>' : '') +
+          '<button class="swft-inspect-popover-save swft-eval-save" type="submit" data-loading-text="...">บันทึก</button>' +
+          '<button class="swft-inspect-popover-close swft-eval-close" type="button" aria-label="ปิด">&times;</button>' +
           '</form></div>';
 
         dateInputHtml += '<div class="swft-branch-item">' +
@@ -6501,6 +6552,30 @@ PUBLIC_CSS_ += '' +
   '@media (max-width:480px){.swft-inspect-popover{max-width:92vw;}' +
   '.swft-inspect-popover-date,.swft-inspect-popover-bookno,.swft-inspect-popover-note,' +
   '.swft-inspect-popover-duedate{width:84px;min-width:0;}}' +
+  // 2026-12-03 — requirement "STRICT IMPLEMENTATION AUDIT & BUG FIX — Floating Label Evaluation Popup": scoped
+  // เฉพาะ n===7 (.swft-eval-popover, คลาสเสริมคู่กับ .swft-inspect-popover เดิม) ไม่แก้ค่า base ของคลาสเดิมที่
+  // n===2 ยังใช้อยู่แม้แต่ค่าเดียว (PART M "ห้ามแก้ไขขั้นตอนตรวจสอบเอกสาร") — F1 Container
+  '.swft-eval-popover{border-color:#cbd5e1;border-radius:7px;padding:10px 10px 8px;min-height:54px;' +
+  'box-sizing:border-box;}' +
+  // PART D/F2-F4 — Label จริง (ไม่ใช่ placeholder) position:absolute คงที่บนขอบบน input ตลอดเวลา ไม่ผูกกับ
+  // :focus/:placeholder-shown เลยสักกรณี จึงไม่มีทางหายไม่ว่าก่อน/ระหว่าง/หลังกรอกข้อมูล
+  '.swft-eval-field{position:relative;flex-shrink:0;}' +
+  '.swft-eval-field label{position:absolute;top:-8px;left:8px;background:#fff;padding:0 4px;font-size:11px;' +
+  'color:#64748b;line-height:1;white-space:nowrap;pointer-events:none;}' +
+  '.swft-eval-field .swft-inspect-popover-input{width:100%;height:36px;border-color:#b7c5d2;}' +
+  // F2/F3 — ความกว้างตามที่ระบุเป๊ะ
+  '.swft-eval-date-field{width:160px;}' +
+  '.swft-eval-bookno-field{width:165px;}' +
+  // F4 — ช่องวันที่คาดว่าจะแล้วเสร็จ สีทอง/พื้นเหลืองอ่อนเฉพาะช่องนี้ Label ไม่หายตอนเลือกวันที่ (position:absolute
+  // คงที่เดียวกับช่องอื่น ไม่ใช่ :placeholder-shown ที่จะหายทันทีที่มีค่า)
+  '.swft-eval-duedate-field{width:225px;}' +
+  '.swft-eval-duedate-field label{background:#fffcf3;color:#946200;font-weight:600;}' +
+  '.swft-eval-duedate-field .swft-inspect-popover-input{background:#fffcf3;border-color:#c7a34b;}' +
+  // F5 — ปุ่มบันทึก 72x36, F6 — ปุ่มปิด (ใช้ขนาด/สี .swft-inspect-popover-close เดิม 24px อยู่แล้ว ไม่ต้าง override)
+  '.swft-eval-save{width:72px;flex:0 0 72px;border-radius:5px;}' +
+  // Mobile — คลายความกว้างคงที่ ให้หดตาม viewport ได้ (ข้อ "ห้ามลดขนาดตัวอักษรจนอ่านไม่ออก" — ลดแค่ width ไม่ลด font)
+  '@media (max-width:480px){.swft-eval-date-field,.swft-eval-bookno-field,.swft-eval-duedate-field{' +
+  'width:auto;min-width:92px;flex:1 1 92px;}}' +
   // ข้อ 21 — Drawer ด้านขวา 360-420px, shadow เบา, เต็ม viewport, ปุ่ม X มุมขวาบน
   '.swft-drawer-overlay{position:fixed;inset:0;background:rgba(20,40,55,.35);opacity:0;visibility:hidden;' +
   'transition:opacity .15s;z-index:200;}' +
