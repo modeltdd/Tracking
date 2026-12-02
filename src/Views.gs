@@ -1465,31 +1465,49 @@ function formatDurationThai_(ms) {
  * ระยะเวลาระหว่างแต่ละเหตุการณ์ (A16 — ไม่ sum ทับซ้อน คำนวณตรงจาก timestamp แต่ละคู่จริงเท่านั้น) + สรุป Compact
  * ท้าย Timeline (A17) เรียกเมื่อ events.length>0 เท่านั้น (ผู้เรียกเช็ค hasReturnedForRevision ไว้ก่อนแล้ว)
  */
+/**
+ * 2026-12-02 — requirement "Compact Document Inspection History" + ส่วนเสริม "ลบระยะเวลารวมออกจากสรุป": เปลี่ยน
+ * จาก Card แยกแต่ละครั้ง (เก็บ CSS .swft-inspect-* เดิมไว้ไม่ลบ — บางจุดยังอ้างถึง เช่น renderConsiderationHistoryPanel_
+ * ข้อ 1523 ใช้คลาสชุดเดียวกัน ห้ามกระทบ) เป็น Compact History Table 5 คอลัมน์ (ครั้งที่/ผลการตรวจสอบ/วันและเวลา/
+ * หมายเหตุ/ผู้ดำเนินการ) 1 แถวต่อ 1 ครั้งตรวจสอบ ข้อมูล/สูตรคำนวณระยะเวลา (formatDurationThai_) ไม่ถูกแก้แม้แต่บรรทัด
+ * เดียว — ระยะเวลาระหว่างแต่ละครั้งยังคำนวณได้ครบ แค่ย้ายไปแสดงเป็น title tooltip (hover) ของคอลัมน์ "วันและเวลา"
+ * แทนแถวแยกใหญ่ (ตามข้อ 6 "ตรวจสอบระยะเวลาของแต่ละรอบได้ผ่านรายละเอียดของเหตุการณ์ โดยไม่เพิ่มแถวขนาดใหญ่")
+ * ส่วน "ระยะเวลารวม" (totalDurationHtml เดิม) ถูกเอาออกจากสรุปด้านล่างตามคำขอเพิ่มเติมล่าสุด (ทุกกรณี ไม่มีค่า/ไม่มี
+ * ที่ว่างเหลือแทน) เหลือสรุปแค่ "ตรวจสอบทั้งหมด... | ส่งคืนแก้ไข..." บรรทัดเดียว — email จริงของผู้ดำเนินการ (ev.actionBy)
+ * ไม่แสดงต่อท้ายชื่อในแถวหลักอีกต่อไป (ข้อ 5) ย้ายไปเป็น title tooltip ของคอลัมน์ "ผู้ดำเนินการ" แทน (ไม่ลบข้อมูลทิ้ง
+ * ยังอยู่ใน AuditLog/StatusHistory เดิมทุกประการ แค่ไม่ print ลง HTML ตรงๆ)
+ */
 function renderInspectionHistoryPanel_(events) {
   if (!events.length) return '';
   var rowsHtml = events.map(function (ev, i) {
     var badge = STAFF_STEP_RESULT_BADGE_[ev.toStation] || { text: ev.toStation, tone: 'neutral' };
-    var durationHtml = '';
+    var dotTone = ev.toStation === 's3_1' ? 'pass' : 'fail';
+    var dtTitle = '';
     if (i > 0) {
       var diffMs = new Date(ev.actionDate).getTime() - new Date(events[i - 1].actionDate).getTime();
       var durText = formatDurationThai_(diffMs);
       if (durText) {
         var durLabel = ev.toStation === 's3_1' ? 'ระยะเวลาตั้งแต่ส่งคืนจนตรวจผ่าน' : 'ระยะเวลาตั้งแต่เหตุการณ์ก่อนหน้า';
-        durationHtml = '<div class="swft-inspect-duration">&#128337; ' + durLabel + ': ' + escapeHtml_(durText) + '</div>';
+        dtTitle = durLabel + ': ' + durText;
       }
     }
     // A7 — ไม่พบชื่อผู้ดำเนินการ ให้แสดงข้อความนี้แทน ไม่แสดงค่าว่าง/undefined
     var performedByText = ev.actionBy === LEGACY_IMPORT_MARKER_ ? 'นำเข้าข้อมูลจากระบบเดิม'
-      : (ev.actionByOrg || ev.actionBy) ? ((ev.actionByOrg || '-') + (ev.actionBy ? ' (' + ev.actionBy + ')' : ''))
+      : (ev.actionByOrg || ev.actionBy) ? (ev.actionByOrg || '-')
       : 'ไม่พบข้อมูลผู้ดำเนินการ';
-    return durationHtml +
-      '<div class="swft-inspect-item swft-inspect-' + badge.tone + '">' +
-      '<div class="swft-inspect-head"><span class="swft-inspect-round">ครั้งที่ ' + (i + 1) + '</span>' +
-      '<span class="swft-inspect-datetime">' + escapeHtml_(formatDateTimeThBuddhist_(ev.actionDate)) + '</span></div>' +
-      '<div class="swft-inspect-result">' + escapeHtml_(badge.text) + '</div>' +
-      (ev.note ? '<div class="swft-inspect-note">หมายเหตุ: ' + escapeHtml_(ev.note) + '</div>' : '') +
-      '<div class="swft-inspect-by">ผู้ดำเนินการ: ' + escapeHtml_(performedByText) + '</div>' +
-      '</div>';
+    var performedByTitle = (ev.actionBy && ev.actionBy !== LEGACY_IMPORT_MARKER_) ? ev.actionBy : '';
+    var noteText = ev.note || '';
+    return '<tr>' +
+      '<td class="swft-ih-round">' + (i + 1) + '</td>' +
+      '<td class="swft-ih-result"><span class="swft-ih-dot swft-ih-dot-' + dotTone + '"></span>' +
+      '<span class="swft-ih-result-text swft-ih-' + dotTone + '">' + escapeHtml_(badge.text) + '</span></td>' +
+      '<td class="swft-ih-datetime"' + (dtTitle ? ' title="' + escapeHtml_(dtTitle) + '"' : '') + '>' +
+      escapeHtml_(formatDateTimeThBuddhist_(ev.actionDate)) + '</td>' +
+      '<td class="swft-ih-note"' + (noteText ? ' title="' + escapeHtml_(noteText) + '"' : '') + '>' +
+      (noteText ? escapeHtml_(noteText) : '—') + '</td>' +
+      '<td class="swft-ih-by"' + (performedByTitle ? ' title="' + escapeHtml_(performedByTitle) + '"' : '') + '>' +
+      escapeHtml_(performedByText) + '</td>' +
+      '</tr>';
   }).join('');
 
   var lastEvent = events[events.length - 1];
@@ -1497,26 +1515,19 @@ function renderInspectionHistoryPanel_(events) {
   // A15 — ยังไม่ resolve (ล่าสุดเป็นไม่ครบถ้วน) ห้ามบันทึกเวลาปัจจุบันเป็นวันสิ้นสุด แค่คำนวณสดตอน render เท่านั้น
   if (lastEvent.toStation === 's3_2') {
     var waitingText = formatDurationThai_(Date.now() - new Date(lastEvent.actionDate).getTime());
-    pendingHtml = '<div class="swft-inspect-pending">อยู่ระหว่างรอเอกสารแก้ไข' +
+    pendingHtml = '<div class="swft-ih-pending">อยู่ระหว่างรอเอกสารแก้ไข' +
       (waitingText ? ' — ระยะเวลาที่รอจนถึงปัจจุบัน: ' + escapeHtml_(waitingText) : '') + '</div>';
   }
 
   var returnCount = events.filter(function (ev) { return ev.toStation === 's3_2'; }).length;
-  var totalDurationHtml = '';
-  if (lastEvent.toStation === 's3_1' && returnCount > 0) {
-    var firstReturnIdx = -1;
-    for (var i2 = 0; i2 < events.length; i2++) { if (events[i2].toStation === 's3_2') { firstReturnIdx = i2; break; } }
-    var totalText = formatDurationThai_(new Date(lastEvent.actionDate).getTime() - new Date(events[firstReturnIdx].actionDate).getTime());
-    if (totalText) totalDurationHtml = '<div class="swft-inspect-summary-item">ระยะเวลารวม: ' + escapeHtml_(totalText) + '</div>';
-  }
+  var summaryHtml = '<div class="swft-ih-summary">ตรวจสอบทั้งหมด: ' + events.length + ' ครั้ง | ส่งคืนแก้ไข: ' + returnCount + ' ครั้ง</div>';
 
-  var summaryHtml = '<div class="swft-inspect-summary">' +
-    '<div class="swft-inspect-summary-item">ตรวจสอบทั้งหมด: ' + events.length + ' ครั้ง</div>' +
-    '<div class="swft-inspect-summary-item">ส่งคืนแก้ไข: ' + returnCount + ' ครั้ง</div>' +
-    totalDurationHtml +
+  return '<div class="swft-ih-wrap">' +
+    '<table class="swft-ih-table"><thead><tr>' +
+    '<th>ครั้งที่</th><th>ผลการตรวจสอบ</th><th>วันและเวลา</th><th>หมายเหตุ</th><th>ผู้ดำเนินการ</th>' +
+    '</tr></thead><tbody>' + rowsHtml + '</tbody></table>' +
+    pendingHtml + summaryHtml +
     '</div>';
-
-  return '<div class="swft-inspect-title">ประวัติการตรวจสอบเอกสาร</div>' + rowsHtml + pendingHtml + summaryHtml;
 }
 
 /**
@@ -5989,6 +6000,35 @@ PUBLIC_CSS_ += '' +
   'border-radius:8px;font-size:.78rem;color:#8a6300;text-align:left;}' +
   '.swft-inspect-summary{margin:0 14px 14px;padding:10px 12px;background:#f5f9f7;border:1px solid #cfe3d7;' +
   'border-radius:8px;font-size:.76rem;color:var(--text);display:flex;flex-wrap:wrap;gap:6px 16px;text-align:left;}' +
+  // 2026-12-02 — requirement "Compact Document Inspection History": Compact History Table ใหม่ของ
+  // renderInspectionHistoryPanel_ (ประวัติการตรวจสอบเอกสาร Step 2 เท่านั้น — ไม่กระทบ .swft-inspect-* เดิมที่
+  // renderConsiderationHistoryPanel_ ของ Step 7 ยังใช้อยู่) ตาม Design System ข้อ 7 ที่ระบุเป๊ะ
+  '.swft-ih-wrap{margin:0 14px 14px;text-align:left;}' +
+  '.swft-ih-table{width:100%;border-collapse:collapse;background:#fff;font-family:Sarabun,sans-serif;' +
+  'border:1px solid #dce5df;border-radius:6px;overflow:hidden;table-layout:auto;}' +
+  '.swft-ih-table thead th{background:#eaf2ef;color:#1f3b54;font-size:12px;font-weight:700;text-align:left;' +
+  'padding:6px 10px;border-bottom:1px solid #dce5df;}' +
+  '.swft-ih-table tbody td{padding:6px 10px;font-size:12.5px;color:#1f3b54;border-bottom:1px solid #dce5df;' +
+  'vertical-align:middle;height:34px;box-sizing:border-box;}' + // ข้อ 7 — row height ~32-36px ผ่าน height+padding
+  '.swft-ih-table tbody tr:last-child td{border-bottom:none;}' +
+  '.swft-ih-round{text-align:center;width:48px;color:var(--muted);}' +
+  '.swft-ih-result{white-space:nowrap;}' +
+  '.swft-ih-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:middle;}' +
+  '.swft-ih-dot-pass{background:#1f8a4c;}.swft-ih-dot-fail{background:#b23a3a;}' +
+  '.swft-ih-result-text{vertical-align:middle;}' +
+  '.swft-ih-pass{color:#1f8a4c;}.swft-ih-fail{color:#b23a3a;}' +
+  '.swft-ih-datetime{white-space:nowrap;}' +
+  '.swft-ih-note{max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}' +
+  '.swft-ih-by{white-space:nowrap;}' +
+  // ข้อ 9 — Mobile: อนุญาตให้ขึ้นบรรทัดใหม่ตามพื้นที่จริง (ยกเลิก nowrap/ellipsis เฉพาะคอลัมน์หมายเหตุ/ผลตรวจสอบ)
+  '@media (max-width:640px){.swft-ih-table tbody td{height:auto;}' +
+  '.swft-ih-note{max-width:none;white-space:normal;overflow:visible;text-overflow:unset;}' +
+  '.swft-ih-result{white-space:normal;}}' +
+  '.swft-ih-pending{margin-top:8px;padding:6px 10px;background:#fff6da;border:1px solid #e8c547;' +
+  'border-radius:6px;font-size:12px;color:#8a6300;}' +
+  // ส่วนเสริม "ลบระยะเวลารวมออกจากสรุป" — เหลือแค่ตรวจสอบทั้งหมด/ส่งคืนแก้ไข บรรทัดเดียว ไม่มีค่าระยะเวลาอีก
+  '.swft-ih-summary{margin-top:8px;padding:6px 10px;background:#f4f8f6;border:1px solid #dce5df;' +
+  'border-radius:6px;font-size:12px;color:#1f3b54;}' +
   // 2026-11-19 — PART H: วันครบกำหนดแก้ไข ต่อท้าย badge ผล 7.2/7.3 ในคอลัมน์เดียวกัน (ไม่มีคอลัมน์แยก)
   '.swft-result-due{font-size:.72rem;color:var(--muted);margin-top:3px;}' +
   '.swft-col-date .swfg-input{height:34px;}' + // ข้อ 7 — ปกติไม่สูงเกินแถว ยกเว้น branch row (ข้อ 7 ข้อยกเว้น)
