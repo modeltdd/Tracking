@@ -3152,10 +3152,18 @@ function renderOwnerMilestoneItem_(entry, hideDueDate) {
       ? '<span class="pub-tl-meta pub-tl-meta-pending">' + (entry.isNext ? 'ขั้นตอนถัดไป' : 'รอดำเนินการ') + '</span>'
       : '';
 
+  // 2026-12-02 — requirement "เพิ่มวันที่เข้าสู่ขั้นตอนหลักครั้งแรกใน Owner Timeline": วันที่ (First Entry Date,
+  // คำนวณไว้แล้วที่ buildOwnerRevisionTimeline_/computeOwnerStepFirstEntryDates_ — ไม่คำนวณซ้ำที่นี่) ใต้ชื่อ
+  // ขั้นตอนตรงๆ ไม่สร้างกล่อง/ไอคอนเพิ่ม (ข้อ 7) แสดงเฉพาะตอน entry.firstEntryDateText มีค่าจริงเท่านั้น
+  var firstEntryDateHtml = entry.firstEntryDateText
+    ? '<div class="owner-tl-first-entry-date">' + escapeHtml_(entry.firstEntryDateText) + '</div>'
+    : '';
+
   return '<div class="pub-tl-item pub-tl-' + stateClass + '">' +
     '<span class="pub-tl-icon">' + icon + '</span>' +
     '<span class="pub-tl-text">' +
     '<div class="owner-tl-station-name">ขั้นตอนที่ ' + entry.order + ' ' + escapeHtml_(entry.label) + badges + '</div>' +
+    firstEntryDateHtml +
     outcomeHtml + metaHtml +
     '</span></div>';
 }
@@ -5473,6 +5481,9 @@ var PUBLIC_CSS_ = '' +
   // "ผู้รับผิดชอบ :: ค่า" รูปแบบเดียวกับกรอบสถานะปัจจุบัน
   '.owner-tl-position-label{font-size:.7rem;color:var(--muted);}' +
   '.owner-tl-station-name{font-size:.92rem;font-weight:600;color:var(--text);margin-top:1px;line-height:1.35;}' +
+  // 2026-12-02 — requirement "เพิ่มวันที่เข้าสู่ขั้นตอนหลักครั้งแรกใน Owner Timeline" ข้อ 7: Sarabun (font เดิม
+  // ของทั้งหน้าอยู่แล้ว ไม่ต้องประกาศซ้ำ) 11-12px/weight 400/#64748b/margin-top 2-4px ไม่สร้างกล่อง/ไอคอนเพิ่ม
+  '.owner-tl-first-entry-date{font-size:11.5px;font-weight:400;color:#64748b;margin-top:3px;line-height:1.3;}' +
   '.pub-tl-current .owner-tl-station-name{color:var(--navy);}' +
   '.owner-tl-resp{font-size:.76rem;color:var(--muted);margin-top:4px;}' +
   '.owner-tl-resp b{color:var(--navy);}' +

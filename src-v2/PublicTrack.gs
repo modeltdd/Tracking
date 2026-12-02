@@ -602,6 +602,34 @@ function ownerStepLabelForStationOrder_(stationOrder) {
   return row ? row.label : '';
 }
 
+/**
+ * 2026-12-02 — requirement "เพิ่มวันที่เข้าสู่ขั้นตอนหลักครั้งแรกใน Owner Timeline": First Entry Date ของแต่ละ
+ * Owner Step (1-8) = MIN(action_date) ของทุก internal sub-state ที่เคย "เข้าสู่จริง" (steps ที่ buildOwnerRevisionTimeline_
+ * รับมาเป็นพารามิเตอร์อยู่แล้ว — ไม่ query ซ้ำ, ไม่เรียก backend เพิ่ม ตามข้อ 10) ใช้ resolveOwnerStep_ ตัวเดียวกับ
+ * ที่ buildOwnerRevisionTimeline_ ใช้ตัดสิน Owner Step จับคู่ Internal Code -> Owner Step (ไม่สร้าง Mapping ใหม่/
+ * ไม่เดา Internal Code ตามที่ระบุ) steps แต่ละตัวมี .order (station_order จริง) + .enteredAt (StatusHistory.
+ * action_date จริงของแถวที่พา work เข้าสู่ state นั้น — null สำหรับ state 'upcoming' ที่ยังไม่เคยเกิดขึ้นจริง) จึง
+ * ไม่มีทางได้วันที่ย้อนหลังที่สร้างขึ้นเองเลย (ข้อ 8 "ห้ามสร้างวันที่ย้อนหลังขึ้นเอง") สามารถเจอ Owner Step เดียวกัน
+ * ได้จากหลาย sub-state (เช่น step 2 = s3/s3_1/s3_2/s3_3/s4/s5/s6) เทียบ timestamp จริงเอา MIN เสมอ ไม่ใช่ตัวแรกที่
+ * เจอในลำดับ array เฉยๆ (กันกรณี enteredAt ไม่เรียงตามลำดับ array พอดีเป๊ะ เช่นแก้วันที่ย้อนหลังด้วย
+ * performEditStepDate_) คืน object ว่างถ้า steps ว่าง/null (เช่นงาน terminated)
+ */
+function computeOwnerStepFirstEntryDates_(steps) {
+  var result = {};
+  if (!steps) return result;
+  steps.forEach(function (s) {
+    if (!s.enteredAt) return;
+    var bucketOrder = resolveOwnerStep_(s.order);
+    if (!bucketOrder) return;
+    var t = new Date(s.enteredAt).getTime();
+    if (isNaN(t)) return;
+    if (!result[bucketOrder] || t < result[bucketOrder].getTime()) {
+      result[bucketOrder] = new Date(s.enteredAt);
+    }
+  });
+  return result;
+}
+
 function buildOwnerRevisionTimeline_(steps, stationsMap, work) {
   if (!steps) return null;
   var currentStation = (stationsMap || {})[work.current_station_key] || null;
@@ -612,6 +640,9 @@ function buildOwnerRevisionTimeline_(steps, stationsMap, work) {
   var currentOwnerStep = resolveOwnerStep_(currentStation ? currentStation.station_order : '0');
   var resolvedFirstRound = getResolvedFirstRoundStep_(steps);
   var isPassFailRoute = !!resolvedFirstRound && (resolvedFirstRound.key === 's7_1' || resolvedFirstRound.key === 's7_4');
+  // 2026-12-02 — requirement "เพิ่มวันที่เข้าสู่ขั้นตอนหลักครั้งแรกใน Owner Timeline" — คำนวณครั้งเดียวจาก steps
+  // ที่มีอยู่แล้ว (ไม่ query ซ้ำ) ดูรายละเอียดเต็มที่ computeOwnerStepFirstEntryDates_ ด้านบน
+  var firstEntryDates = computeOwnerStepFirstEntryDates_(steps);
 
   var entries = OWNER_REVISION_TIMELINE_STEPS_.map(function (r) {
     var state = currentOwnerStep > 0
@@ -646,6 +677,13 @@ function buildOwnerRevisionTimeline_(steps, stationsMap, work) {
         text: pass2 ? 'ผ่านการประเมินจากคณะกรรมการ (รอบที่ 2)' : 'ไม่ผ่านการประเมิน (รอบที่ 2)',
         tone: pass2 ? 'done' : 'danger',
       };
+    }
+
+    // 2026-12-02 — requirement ข้อ 4: แสดงเฉพาะขั้นตอนที่ "เข้าสู่กระบวนการแล้วจริง" (done/current) เท่านั้น —
+    // pending ('upcoming')/skipped ห้ามแสดงวันที่ (ตามที่ระบุชัดเจน) firstEntryDates[r.order] ไม่มีค่าก็ไม่แสดง
+    // (ข้อมูลย้อนหลังไม่พอ — ข้อ 8 "เว้นวันที่ไว้" ไม่เดา/ไม่ใช้วันที่ปัจจุบันแทน)
+    if (!entry.skipped && (entry.state === 'done' || entry.state === 'current') && firstEntryDates[r.order]) {
+      entry.firstEntryDateText = formatThaiDateOnly_(firstEntryDates[r.order]);
     }
 
     return entry;
