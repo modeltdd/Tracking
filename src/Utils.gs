@@ -262,10 +262,27 @@ function randomToken_(length) {
   return out;
 }
 
-/** อัปเดตบางคอลัมน์ของแถวงานเดียวใน Works ด้วย work_id (เติม updated_at ให้อัตโนมัติถ้าไม่ได้ส่งมาเอง) — ใช้โดย Actions.gs ทุก action */
+/**
+ * อัปเดตบางคอลัมน์ของแถวงานเดียวใน Works ด้วย work_id (เติม updated_at ให้อัตโนมัติถ้าไม่ได้ส่งมาเอง) — ใช้โดย
+ * Actions.gs ทุก action
+ *
+ * 2026-12-02 — BUG FIX จริงที่ผู้ใช้รายงาน "เลขตำแหน่งเดิม แสดงเป็นแก้ไข 2 เดือน": Root Cause คือฟังก์ชันนี้
+ * (จุดเดียวในระบบที่ใช้เขียนทุกฟิลด์ของ Works ทุก action — performStateTransition_ เขียน evaluation_result ผ่าน
+ * ฟังก์ชันนี้ด้วย) เดิมคำนวณเลขคอลัมน์จาก SHEET_HEADERS[SHEET.WORKS] (ค่าคงที่ในโค้ด ลำดับตามที่ประกาศใน
+ * Constants.gs) ไม่ใช่ header แถวจริงบนชีต Works — ต่างจากฟังก์ชันเขียนอื่นทุกตัวในไฟล์นี้ (appendRowByHeader_/
+ * updateRowByHeaderWhere_/updateSheetRowByKey_/readSheetAsObjects_) ที่อ่าน header จากชีตจริงเสมอ (เหตุผลเดียวกับ
+ * ที่แก้ appendRowByHeader_ ไปแล้วตั้งแต่ 2026-10-06 — ดูคอมเมนต์ด้านบน: diagnoseWorksColumnAlignment() เคย
+ * วินิจฉัยพบว่าชีต Works จริงเรียงคอลัมน์ไม่ตรงกับโค้ดมานานแล้ว เช่น evaluation_result โค้ดคาดว่าคอลัมน์ 29 แต่ชีต
+ * จริงอยู่คอลัมน์ 35) เมื่อคอลัมน์เหลื่อมแบบนี้ setValue ไปคอลัมน์ 29 ตามโค้ด จะเขียนทับฟิลด์ที่อยู่คอลัมน์ 29 จริง
+ * บนชีต (ซึ่งบังเอิญเป็น position_no ของงานที่ผู้ใช้เจอ) แทนที่ evaluation_result จริง — ไม่ใช่ปัญหาการแสดงผล
+ * (Views.gs ไม่ได้แก้อะไรเลย อ่าน work.position_no ตรงไปตรงมาตาม escapeHtml_ ปกติ) แต่เป็นปัญหาการเขียนข้อมูลที่
+ * Data Resolver ชั้น Sheet โดยตรง — แก้โดยอ่าน header จากชีตจริงเสมอ (เหมือนฟังก์ชันอื่นทุกตัว) ไม่ใช้ค่าคงที่ใน
+ * โค้ดคำนวณคอลัมน์อีกต่อไป (ไม่กระทบ Schema/field name ใดๆ — แค่เปลี่ยนวิธีหาตำแหน่งคอลัมน์ให้ตรงกับชีตจริงเสมอ)
+ */
 function updateWorkRow_(ss, workId, fields) {
   var sheet = ss.getSheetByName(SHEET.WORKS);
-  var headers = SHEET_HEADERS[SHEET.WORKS];
+  var lastCol = sheet.getLastColumn();
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
   var idCol = headers.indexOf('work_id') + 1;
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) throw new Error('ไม่พบงาน (ชีต Works ว่างเปล่า)');
