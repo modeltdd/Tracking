@@ -1515,6 +1515,52 @@ function diagnosePositionNoCorruption() {
 }
 
 /**
+ * 2026-12-02 — ผู้ใช้รัน diagnosePositionNoCorruption() แล้วยืนยันรายการที่ได้รับผลกระทบจริง 18 รายการ (298 งาน)
+ * และสั่งให้ "เคลียร์เป็นว่างทั้ง 18 รายการ" (เลือกตัวเลือกที่แนะนำไว้ — ไม่มีทางกู้ค่าเดิมจาก AuditLog/backup ใดๆ
+ * ได้เลย เพราะ position_no ไม่เคย log การเปลี่ยนแปลงมาก่อน) ฟังก์ชันนี้แก้ไขข้อมูลจริง (ตามที่ได้รับอนุญาตแล้ว
+ * เท่านั้น) — เขียน work_id ตายตัวทั้ง 18 รายการจาก Log รอบนั้นตรงๆ (ไม่ re-scan ด้วย suspectValues ซ้ำ กันพลาดถ้า
+ * มีงานใหม่เข้าเงื่อนไขเดียวกันโดยไม่ตั้งใจหลัง Log ถูกบันทึกไว้) ตั้ง position_no='' ทุกแถว + เขียน AuditLog
+ * 'fix_position_no_corruption' ต่องานเก็บค่าเดิม (ที่ผิด) ไว้เป็นหลักฐานว่าเคยเป็นอะไรมาก่อนแก้ ไม่ลบ/แก้ field
+ * อื่นใดเลย (evaluation_result/current_station_key ไม่ถูกแตะ) รันจาก Editor ครั้งเดียว แล้วดู Log ยืนยันผล
+ */
+function repairPositionNoCorruption() {
+  var ss = getSpreadsheet_();
+  var affectedWorkIds = [
+    'a7ad51bb-ba13-4d94-8935-2085b500f75f', // 69-250 นภสร ทุมเพ็ญ
+    'fb77dbfc-769b-4a78-b68b-8efd0f9b0e7e', // 69-252 ทดสอบ3
+    'c8f08d38-ac9f-4fd8-abc4-1dcc0be97b15', // 69-254 TEST-9999
+    'b339bcd5-7f08-4f4e-ac50-490beba88efd', // 69-255 ทดสอบ5
+    'c0e4df98-e07a-4eff-ad3a-d0ceee3c616c', // 69-256 ทดสอบ6
+    '6baa82d4-19f0-4375-af92-1d74f3e415ee', // 69-257 ทดสอบ7
+    '543d70b6-3b90-4825-90fc-a1cb4e049e49', // 69-265 ทดสอบ15
+    '7e80cca5-3cbe-43a3-9cbc-bdc2b71a7b1f', // 69-269 3ทดสอบ
+    '8781e78a-ba13-4db0-a5fe-09b4b48d1e92', // 69-273 7ทดสอบ
+    '2553d764-75dc-4574-8e39-e31839c5c8f3', // 69-274 8ทดสอบ
+    'ef24aa12-5181-4820-9a7e-e93613990a7f', // 69-275 9ทดสอบ
+    '54a91a22-0dad-45ec-88ec-e41ebe354a16', // 69-276 10ทดสอบ
+    '4105884b-bf4e-43be-a338-21e29478b0c9', // 69-277 11ทดสอบ
+    '10fa3e1c-f738-48d9-8122-ac8c9e2fade6', // 69-278 12ทดสอบ
+    '741d9489-a830-4a51-a1da-de0a76cf08eb', // 69-279 13ทดสอบ
+    '8bb87b12-1973-400a-b42b-066dc51a07bb', // 69-283 ทดสอบ18
+    'a7eb6a89-0cf5-48ac-bc81-7bc2833b0512', // 69-284 ทดสอบ19
+    '2dc7b9d8-6cdd-438f-854c-3e5d88d99769', // 69-285 ทดสอบ20
+  ];
+
+  var ss2 = ss; // alias กันสับสนกับ loop ด้านใน (ไม่มีผลต่างจริง — GAS ไม่มีปัญหา closure ตรงนี้)
+  var fixedCount = 0;
+  affectedWorkIds.forEach(function (workId) {
+    var work = findWorkById_(ss2, workId);
+    if (!work) { Logger.log('ไม่พบ work_id=' + workId + ' (ข้ามไป — อาจถูกลบไปแล้ว)'); return; }
+    var oldValue = work.position_no;
+    updateWorkRow_(ss2, workId, { position_no: '' });
+    writeAuditLog_('system_repair', 'fix_position_no_corruption', workId, 'position_no', oldValue, '');
+    Logger.log('เคลียร์แล้ว: work_id=' + workId + ' (tracking_no=' + work.tracking_no + ') เดิม="' + oldValue + '" -> ""');
+    fixedCount++;
+  });
+  Logger.log('=== เคลียร์ position_no สำเร็จ ' + fixedCount + ' / ' + affectedWorkIds.length + ' รายการ ===');
+}
+
+/**
  * วินิจฉัยว่าทำไม login เจ้าของผลงานล้มเหลว (2026-10-06 ผู้ใช้เจอข้อความ "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
  * ตอนทดสอบจริง) ตรวจทุกจุดที่เป็นไปได้: คอลัมน์ owner_login_code_hash มีจริงในแถว header หรือยัง (ถ้า migrate
  * ไม่ทัน/ไม่ครบ ค่าที่เขียนไว้จะ "หาย" ตอนอ่านกลับ เพราะ readSheetAsObjects_ อ่าน header จากแถวจริงของชีต
