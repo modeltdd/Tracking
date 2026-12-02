@@ -1489,6 +1489,32 @@ function diagnoseWorksColumnAlignment() {
 }
 
 /**
+ * 2026-12-02 — BUG FIX "เลขตำแหน่งเดิม แสดงเป็นแก้ไข 2 เดือน": ผู้ใช้รัน diagnoseWorksColumnAlignment() ยืนยันแล้ว
+ * ว่าคอลัมน์ 29 บนชีตจริง (position_no) ตรงกับที่โค้ด (ก่อนแก้ updateWorkRow_, Utils.gs) คาดว่าเป็น
+ * evaluation_result — ทุก transition ที่มีผลการพิจารณา (s7_s7_1/s7_2/s7_3/s7_4, s9_4_s10_pass/fail) เขียนทับ
+ * position_no ของงานนั้นด้วยข้อความผลการพิจารณามาตลอด (ไม่ใช่ position_no ทุกงาน — เฉพาะงานที่เคยผ่านขั้นตอนที่ 7
+ * มาแล้วเท่านั้น) ฟังก์ชันนี้ READ-ONLY ล้วนๆ (Logger.log อย่างเดียว ไม่มี setValue ที่ไหนเลย) หาว่างานไหนเข้าข่าย
+ * ต้องสงสัยจริง (position_no ปัจจุบันตรงกับคำที่เป็นไปได้ของผลการพิจารณาเป๊ะ — ค่า position_no ที่เจ้าหน้าที่กรอก
+ * จริงไม่มีทางตรงคำเหล่านี้โดยบังเอิญ) รันจาก Editor แล้วส่ง Log กลับมาก่อนตัดสินใจว่าจะกู้/แก้ข้อมูลย้อนหลังอย่างไร
+ * (ตามที่ระบุ "ห้ามแก้ไขข้อมูลย้อนหลังโดยไม่ได้รับอนุญาต" — ฟังก์ชันนี้แค่หา ไม่แก้)
+ */
+function diagnosePositionNoCorruption() {
+  var ss = getSpreadsheet_();
+  var works = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS));
+  var suspectValues = ['ผ่าน', 'ไม่ผ่าน', 'แก้ไข 2 เดือน', 'แก้ไข 6 เดือน'];
+  var affected = works.filter(function (w) { return suspectValues.indexOf(String(w.position_no || '').trim()) !== -1; });
+
+  Logger.log('ตรวจทั้งหมด ' + works.length + ' งาน — พบ position_no ตรงกับคำผลการพิจารณา (ต้องสงสัยว่าเคยถูกเขียนทับ) ' + affected.length + ' รายการ');
+  affected.forEach(function (w) {
+    Logger.log('work_id=' + w.work_id + ' | tracking_no=' + w.tracking_no + ' | ชื่อ=' + w.first_name + ' ' + w.last_name +
+      ' | position_no ปัจจุบัน (ต้องสงสัย)="' + w.position_no + '"' +
+      ' | evaluation_result คอลัมน์จริง="' + w.evaluation_result + '"' +
+      ' | current_station_key=' + w.current_station_key);
+  });
+  Logger.log('=== จบรายการ (' + affected.length + ' รายการ) — ไม่มีการแก้ไขข้อมูลใดๆ จากฟังก์ชันนี้ ===');
+}
+
+/**
  * วินิจฉัยว่าทำไม login เจ้าของผลงานล้มเหลว (2026-10-06 ผู้ใช้เจอข้อความ "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"
  * ตอนทดสอบจริง) ตรวจทุกจุดที่เป็นไปได้: คอลัมน์ owner_login_code_hash มีจริงในแถว header หรือยัง (ถ้า migrate
  * ไม่ทัน/ไม่ครบ ค่าที่เขียนไว้จะ "หาย" ตอนอ่านกลับ เพราะ readSheetAsObjects_ อ่าน header จากแถวจริงของชีต
