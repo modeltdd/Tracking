@@ -2079,6 +2079,65 @@ var SWFT_GROUP_TOGGLE_SCRIPT_ = '' +
   '});' +
   '</script>';
 
+/**
+ * 2026-12-02 (รอบ 3) — requirement "Popup สำหรับขั้นตอนตรวจสอบเอกสารแบบ Single-line Popover": สคริปต์แยกเฉพาะ
+ * ของ Step 2 เท่านั้น (ข้อ 10 "ไม่กระทบขั้นตอนอื่น" — ไม่ใช้ data-wf-toggle/.wtbl-panel/STAFF_WORKFLOW_TOGGLE_SCRIPT_
+ * เดิมเลยสักจุด กันไม่ให้ไปยุ่งกับปุ่ม/panel ของขั้นตอนอื่นที่ใช้ชุดเดิมอยู่) popover เป็น position:fixed คำนวณ
+ * ตำแหน่งจาก getBoundingClientRect() ของ radio ที่กด (ข้อ 1/7 — ขวาของ radio ปกติ, สลับไปซ้ายอัตโนมัติถ้าล้นขวาจอ,
+ * clamp ไม่ให้หลุดบน/ล่างจอด้วย) position:fixed ไม่ถูกตัดโดย overflow:auto ของ .swft-table-wrap ที่ครอบอยู่ (ข้อ 6)
+ * และไม่ดันความสูงแถวตาราง เพราะหลุดจาก normal flow ไปแล้วตั้งแต่ประกาศ position:fixed
+ */
+var SWFT_INSPECT_POPOVER_SCRIPT_ = '' +
+  '<script>' +
+  'document.addEventListener("DOMContentLoaded", function () {' +
+  'var openPopover = null;' +
+  'function closePopover() { if (openPopover) { openPopover.style.display = "none"; openPopover = null; } }' +
+  'function positionPopover(anchor, popover) {' +
+  'popover.style.display = "flex";' +
+  'var rect = anchor.getBoundingClientRect();' +
+  'var popRect = popover.getBoundingClientRect();' +
+  'var gap = 8;' +
+  'var left = rect.right + gap;' +
+  'if (left + popRect.width > window.innerWidth - 8) { left = rect.left - popRect.width - gap; }' +
+  'if (left < 8) { left = 8; }' +
+  'var top = rect.top + (rect.height / 2) - (popRect.height / 2);' +
+  'if (top < 8) { top = 8; }' +
+  'if (top + popRect.height > window.innerHeight - 8) { top = window.innerHeight - popRect.height - 8; }' +
+  'popover.style.left = left + "px";' +
+  'popover.style.top = top + "px";' +
+  '}' +
+  'document.querySelectorAll("[data-popover-target]").forEach(function (radio) {' +
+  'radio.addEventListener("change", function () {' +
+  'var popover = document.getElementById(radio.getAttribute("data-popover-target"));' +
+  'if (!popover) return;' +
+  'closePopover();' +
+  'positionPopover(radio, popover);' +
+  'openPopover = popover;' +
+  'var firstInput = popover.querySelector("input");' +
+  'if (firstInput) { firstInput.focus(); }' +
+  '});' +
+  '});' +
+  'document.querySelectorAll(".swft-inspect-popover-close").forEach(function (btn) {' +
+  'btn.addEventListener("click", closePopover);' +
+  '});' +
+  // ข้อ "ป้องกันการนำวันที่/เลขหนังสือของอีกกรณีมาบันทึกโดยไม่ตั้งใจ" (รอบก่อน ยังจริงต่อไป) — เปลี่ยนตัวเลือก
+  // (radio "change") ปิด popover เดิมก่อนเปิดใหม่เสมอข้างบนแล้ว ที่นี่เพิ่มกันเหตุขอบ: resize จอแล้วตำแหน่งเดิมผิด
+  // ที่ ปิดไปเลยง่ายกว่าคำนวณซ้ำ (ไม่บังคับ แค่กันพลาด)
+  'window.addEventListener("resize", closePopover);' +
+  // auto-open popover ของตัวเลือกที่กดไปแล้วแต่บันทึกไม่ผ่าน (error) — [checked] คือ attribute ที่ parse จาก HTML
+  // ตอนโหลดหน้า (isReopenOpt เดิม) ไม่ใช่ runtime .checked property เทียบเท่า data-auto-open ของกลไกเดิม
+  'var autoOpenRadio = document.querySelector("[data-popover-target][checked]");' +
+  'if (autoOpenRadio) {' +
+  'var autoPopover = document.getElementById(autoOpenRadio.getAttribute("data-popover-target"));' +
+  'if (autoPopover) {' +
+  'positionPopover(autoOpenRadio, autoPopover);' +
+  'openPopover = autoPopover;' +
+  'autoOpenRadio.scrollIntoView({ behavior: "smooth", block: "center" });' +
+  '}' +
+  '}' +
+  '});' +
+  '</script>';
+
 function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, user, baseUrl, stepErrors, stepPrevValues, model, returnTo) {
   stepPrevValues = stepPrevValues || {};
   var isAdmin = model.isAdmin;
@@ -2337,15 +2396,72 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           ? '<input type="text" class="input swfg-input" form="swfg-form" name="book_no" value="" data-original="" placeholder="เลขหนังสือ" required>'
           : '—';
       }
+    } else if (state === 'current' && model.eligibleTransitions.length > 1 && n === 2) {
+      // 2026-12-02 (รอบ 3) — requirement "Popup สำหรับขั้นตอนตรวจสอบเอกสารแบบ Single-line Popover": ข้อ 10
+      // "แก้เฉพาะ Component ตรวจสอบเอกสาร ไม่กระทบขั้นตอนอื่น" — แยกออกมาเป็นเส้นทางของตัวเอง (n===2 เท่านั้น)
+      // ไม่ยุ่งกับ branch เดิมด้านล่าง (ยังใช้กับ step 7/ฯลฯ เหมือนเดิมทุกประการ)
+      //
+      // BUG จริงที่เพิ่งพบระหว่างแก้รอบนี้ (ไม่ใช่ CSS ล้นคอลัมน์แบบที่แก้ไปรอบก่อน — อันนั้นก็เป็นบั๊กจริงเช่นกัน
+      // แต่ไม่ใช่สาเหตุที่ "ช่องวันที่/เลขหนังสือไม่ปรากฏ" ของ Step 2 เลย): โค้ด branch เดิมอ่าน usesCheckbox/
+      // usesBookNo จาก STEP_FIELD_CONFIG_[2]={mode:'checkbox'} (ของเดิมตั้งแต่ก่อนมี Decision Hub ครบถ้วน/ไม่ครบถ้วน
+      // — ดูคอมเมนต์ "ไม่แสดงช่องกรอกวันที่/เลขหนังสือ" เดิมที่ branch อื่นด้านล่าง) usesCheckbox=true จึงซ่อนช่อง
+      // action_date ไปเลย (เงื่อนไข `usesCheckbox ? '' : ...`) และ usesBookNo=false จึงซ่อนช่อง book_no ไปเลยด้วย
+      // (`usesBookNo ? ... : ''`) — ทั้งสองช่องไม่เคย render ออกมาเลยสำหรับ Step 2 ในทุกรอบที่ปรับ Layout/CSS ก่อน
+      // หน้านี้มาตลอด ไม่ว่าจะแก้ CSS ยังไงก็ไม่ช่วย เพราะ HTML ของช่องนั้นไม่ถูกสร้างขึ้นมาตั้งแต่ต้น — Mockup ทุกรอบ
+      // (Conditional Inline Form/BUG FIX/Popup นี้) ยืนยันตรงกันว่าต้องมีช่องวันที่+เลขหนังสือจริง จึงตัดการพึ่ง
+      // usesCheckbox/usesBookNo ออกจากเส้นทางนี้ทั้งหมด (เขียนตรงๆ ว่าต้องมี action_date+book_no เสมอสำหรับ Step 2
+      // decision hub — ไม่กระทบ usesCheckbox/usesBookNo ที่ branch อื่น/n อื่นยังใช้อยู่เหมือนเดิม)
+      dateInputHtml = '<div class="swft-branch-group" role="radiogroup" aria-label="เลือกผลการตรวจสอบเอกสาร">';
+      model.eligibleTransitions.forEach(function (t) {
+        var panelId = 'swft-inspect-popover-' + t.transition_id;
+        var isReopenOpt = stepPrevValues.wtbl_action === 'state_transition' && stepPrevValues.transition_id === t.transition_id;
+
+        // ข้อ 3 — ลบ Label เหนือช่องกรอก ใช้ Placeholder ภายใน Input + accessible label (aria-label) แทน
+        var popoverHtml = '<div class="swft-inspect-popover" id="' + escapeHtml_(panelId) + '"' +
+          (isReopenOpt ? ' data-auto-open="1"' : '') + ' role="dialog" aria-label="กรอกข้อมูล ' + escapeHtml_(t.button_label) + '">' +
+          '<form method="post" target="_top" action="' + baseUrl + '" style="display:flex;align-items:center;gap:6px;margin:0;">' +
+          '<input type="hidden" name="form_action" value="state_transition">' +
+          '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
+          '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
+          '<input type="hidden" name="transition_id" value="' + escapeHtml_(t.transition_id) + '">' +
+          '<input class="swft-inspect-popover-input swft-inspect-popover-date" type="date" name="action_date"' +
+          ' placeholder="วันที่ดำเนินการ" aria-label="วันที่ดำเนินการ"' +
+          ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required>' +
+          '<input class="swft-inspect-popover-input swft-inspect-popover-bookno" type="text" name="book_no"' +
+          ' placeholder="เลขหนังสือ" aria-label="เลขหนังสือ"' +
+          ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.book_no || '') : '') + '">' +
+          // ข้อ 2 ของ Mockup ไม่มีช่องหมายเหตุในบรรทัดเดียว แต่ transition "ไม่ครบถ้วน" (s2_s3_2) requires_note=true
+          // จริงฝั่ง backend (performStateTransition_, Actions.gs บรรทัด "กรุณาระบุหมายเหตุ") ถ้าตัด input นี้ทิ้ง
+          // ตามภาพเป๊ะ จะกดบันทึกไม่ผ่านเลยสักครั้ง (บั๊กใหม่ที่หนักกว่าเดิม) จึงคงช่องนี้ไว้เฉพาะตัวเลือกที่
+          // requires_note จริงเท่านั้น (ครบถ้วน=false ไม่มีช่องนี้ ตรง Mockup กรณี 1 เป๊ะ) ขยายบรรทัดเดียวเป็น 5
+          // องค์ประกอบเฉพาะกรณีนี้ — ไม่ได้เดา/เพิ่มฟิลด์ใหม่ ใช้ name="note" เดิม
+          (t.requires_note ? '<input class="swft-inspect-popover-input swft-inspect-popover-note" type="text" name="note"' +
+            ' placeholder="หมายเหตุ" aria-label="หมายเหตุ"' +
+            ' value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.note || '') : '') + '">' : '') +
+          '<button class="swft-inspect-popover-save" type="submit" data-loading-text="...">บันทึก</button>' +
+          '<button class="swft-inspect-popover-close" type="button" aria-label="ปิด">&times;</button>' +
+          '</form></div>';
+
+        dateInputHtml += '<div class="swft-branch-item">' +
+          '<label class="swft-branch-option"><input type="radio" class="swft-branch-radio" name="swft_branch_' + n + '"' +
+          ' value="' + escapeHtml_(t.transition_id) + '" data-popover-target="' + escapeHtml_(panelId) + '"' + (isReopenOpt ? ' checked' : '') + '>' +
+          '<span>' + escapeHtml_(t.button_label) + '</span></label>' +
+          '</div>' +
+          popoverHtml; // popover เป็น position:fixed ลอยอิสระ — วาง HTML ไว้ตรงนี้ได้เลย ไม่ต้องอยู่ซ้อนใน .swft-branch-item
+      });
+      dateInputHtml += '</div>';
+      bookNoCellHtml = '—'; // เลขหนังสือกรอกใน Popover ของแต่ละตัวเลือกแล้ว ไม่ซ้ำคอลัมน์นี้ (เหมือน branch อื่น)
     } else if (state === 'current' && model.eligibleTransitions.length > 1) {
-      // 2026-12-02 (รอบ 2) — BUG FIX "Conditional Inspection Form Layout แสดงผลไม่สมบูรณ์": Root Cause จริง (ตรวจ
-      // CSS ไม่เดา) — รอบก่อนจัด label+input แนวนอน (label 90px คงที่ + input width:160px/min-width:150px คงที่)
-      // แต่ dateInputHtml ทั้งก้อนนี้ไป render อยู่ใน <td class="swft-col-date"> เซลล์เดียว ซึ่งกว้างแค่ 14% ของ
-      // ตาราง (colgroup, ~100-130px จริงที่ 1366px) ความกว้างที่ label+input ต้องการ (90+8+150=248px ขั้นต่ำ) เกิน
-      // ความกว้างเซลล์จริงไปมาก — ตาราง .swft-table เป็น table-layout:fixed (ตั้งใจให้ความกว้างคอลัมน์คงที่ไม่ขยาย
-      // ตามเนื้อหา ตามที่ระบุไว้ตั้งแต่ requirement "ปรับความกว้างตาราง Workflow") เนื้อหาที่กว้างกว่าเซลล์จึงล้น
-      // ทะลุไปทับคอลัมน์ข้างเคียงจริง (ไม่ใช่ขยายคอลัมน์ — fixed layout ไม่ทำแบบนั้น) บางครั้งก็ถูกคอลัมน์ข้างเคียง
-      // ทับเนื้อหาอีกชั้นจนช่องกรอกดูเหมือน "ไม่ปรากฏ" ตามที่รายงาน ไม่ใช่บั๊ก display/visibility/opacity
+      // 2026-12-02 (รอบ 2) — BUG FIX "Conditional Inspection Form Layout แสดงผลไม่สมบูรณ์" (เส้นทางนี้ใช้กับ
+      // decision hub อื่นที่ไม่ใช่ Step 2 เท่านั้นตอนนี้ — เช่น step 7 — Step 2 แยกไปใช้ Popover ด้านบนแล้ว): Root
+      // Cause จริง (ตรวจ CSS ไม่เดา) — รอบก่อนจัด label+input แนวนอน (label 90px คงที่ + input width:160px/
+      // min-width:150px คงที่) แต่ dateInputHtml ทั้งก้อนนี้ไป render อยู่ใน <td class="swft-col-date"> เซลล์เดียว
+      // ซึ่งกว้างแค่ 14% ของตาราง (colgroup, ~100-130px จริงที่ 1366px) ความกว้างที่ label+input ต้องการ (90+8+
+      // 150=248px ขั้นต่ำ) เกินความกว้างเซลล์จริงไปมาก — ตาราง .swft-table เป็น table-layout:fixed (ตั้งใจให้
+      // ความกว้างคอลัมน์คงที่ไม่ขยายตามเนื้อหา ตามที่ระบุไว้ตั้งแต่ requirement "ปรับความกว้างตาราง Workflow")
+      // เนื้อหาที่กว้างกว่าเซลล์จึงล้นทะลุไปทับคอลัมน์ข้างเคียงจริง (ไม่ใช่ขยายคอลัมน์ — fixed layout ไม่ทำแบบนั้น)
+      // บางครั้งก็ถูกคอลัมน์ข้างเคียงทับเนื้อหาอีกชั้นจนช่องกรอกดูเหมือน "ไม่ปรากฏ" ตามที่รายงาน ไม่ใช่บั๊ก
+      // display/visibility/opacity
       //
       // Fix: เปลี่ยน Label ให้อยู่ "เหนือ" ช่องกรอกแทนข้างๆ (แนวตั้งทั้งหมด ตามแนวทาง CSS ที่ระบุ) + inputs ใช้
       // width:100% (box-sizing:border-box) ไม่ใช่ pixel คงที่ ทำให้พอดีกับความกว้างเซลล์จริงเสมอไม่ว่าจะกว้างแค่ไหน
@@ -2645,7 +2761,8 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     '</form>' +
     templatesHtml + drawerShellHtml +
     '</div>' +
-    SWFT_DIRTY_SCRIPT_ + SWFT_DRAWER_SCRIPT_ + STAFF_CHECKBOX_SCRIPT_ + SWFT_GROUP_TOGGLE_SCRIPT_;
+    SWFT_DIRTY_SCRIPT_ + SWFT_DRAWER_SCRIPT_ + STAFF_CHECKBOX_SCRIPT_ + SWFT_GROUP_TOGGLE_SCRIPT_ +
+    SWFT_INSPECT_POPOVER_SCRIPT_;
 }
 
 /**
@@ -6164,6 +6281,31 @@ PUBLIC_CSS_ += '' +
   // ข้อ 5 — ปุ่มบันทึกอยู่ใต้ช่องกรอกสุดท้าย กว้างเท่าช่องกรอก (ไม่ใช่ fixed width ที่อาจล้นเซลล์)
   '.swft-branch-submit{width:100%;max-width:240px;min-width:0;box-sizing:border-box;font-size:13px;' +
   'padding:6px 14px;font-family:Sarabun,sans-serif;text-align:center;margin-top:2px;}' +
+  // 2026-12-02 (รอบ 3) — requirement "Popup สำหรับขั้นตอนตรวจสอบเอกสารแบบ Single-line Popover" (เฉพาะ Step 2
+  // ตามข้อ 10 "ไม่กระทบขั้นตอนอื่น") — ข้อ 4/6: Floating Popover ลอยอิสระด้วย position:fixed (จัดตำแหน่งจริงด้วย
+  // SWFT_INSPECT_POPOVER_SCRIPT_) z-index สูงกว่า Drawer (200) เพื่อไม่ให้ซ้อนกันผิดชั้น ซ่อนเริ่มต้นด้วย
+  // display:none ธรรมดา (ไม่ใช่ .wf-confirm/.wtbl-panel เดิม — สคริปต์คนละชุด ไม่ปนกัน)
+  '.swft-inspect-popover{display:none;position:fixed;z-index:300;align-items:center;flex-wrap:nowrap;gap:6px;' +
+  'background:#fff;border:1px solid var(--border);border-radius:6px;box-shadow:0 4px 16px rgba(20,40,55,.18);' +
+  'padding:8px;font-family:Sarabun,sans-serif;font-size:13px;}' +
+  // ข้อ 4 — ขนาดองค์ประกอบตามที่ระบุเป๊ะ (Date 130px/เลขหนังสือ 150px/บันทึก 65px สูง 30-32px)
+  '.swft-inspect-popover-input{height:32px;box-sizing:border-box;padding:4px 8px;border:1px solid var(--border);' +
+  'border-radius:6px;font-size:13px;font-family:Sarabun,sans-serif;flex-shrink:0;}' +
+  '.swft-inspect-popover-date{width:130px;}' +
+  '.swft-inspect-popover-bookno{width:150px;}' +
+  // ช่องหมายเหตุ (เฉพาะตัวเลือกที่ requires_note จริง — ไม่ได้อยู่ใน Mockup 4 องค์ประกอบเดิม แต่จำเป็นต่อการบันทึก
+  // ให้ผ่าน ดูคอมเมนต์ที่จุด render) กว้างเท่าช่องเลขหนังสือเพื่อความสมดุลของแถว
+  '.swft-inspect-popover-note{width:150px;}' +
+  '.swft-inspect-popover-save{flex:0 0 65px;width:65px;height:32px;box-sizing:border-box;border-radius:6px;' +
+  'border:none;background:var(--teal);color:#fff;font-size:13px;font-family:Sarabun,sans-serif;cursor:pointer;' +
+  'padding:0;}' +
+  '.swft-inspect-popover-close{flex:0 0 24px;width:24px;height:24px;box-sizing:border-box;border-radius:6px;' +
+  'border:1px solid var(--border);background:#fff;color:var(--muted);font-size:14px;line-height:1;cursor:pointer;' +
+  'display:inline-flex;align-items:center;justify-content:center;}' +
+  // ข้อ 7 — Mobile ปรับตามพื้นที่หน้าจอ (ตัดความกว้างคงที่ 130/150px ออก ให้หดตามจอแคบได้ ยังอยู่บรรทัดเดียว
+  // เพราะ nowrap เดิมยังอยู่ — ตำแหน่ง left/top ที่ JS clamp ไว้แล้วกันหลุดจอในทุกขนาดอยู่แล้ว)
+  '@media (max-width:480px){.swft-inspect-popover{max-width:92vw;}' +
+  '.swft-inspect-popover-date,.swft-inspect-popover-bookno,.swft-inspect-popover-note{width:84px;min-width:0;}}' +
   // ข้อ 21 — Drawer ด้านขวา 360-420px, shadow เบา, เต็ม viewport, ปุ่ม X มุมขวาบน
   '.swft-drawer-overlay{position:fixed;inset:0;background:rgba(20,40,55,.35);opacity:0;visibility:hidden;' +
   'transition:opacity .15s;z-index:200;}' +
