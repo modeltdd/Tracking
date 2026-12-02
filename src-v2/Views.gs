@@ -1512,11 +1512,12 @@ function renderInspectionHistoryPanel_(events) {
 
   var lastEvent = events[events.length - 1];
   var pendingHtml = '';
-  // A15 — ยังไม่ resolve (ล่าสุดเป็นไม่ครบถ้วน) ห้ามบันทึกเวลาปัจจุบันเป็นวันสิ้นสุด แค่คำนวณสดตอน render เท่านั้น
+  // 2026-12-02 — requirement "ลบการแสดงระยะเวลารอเอกสารแก้ไข": ตัดข้อความระยะเวลา (waitingText) + ตัวคั่น " — "
+  // หน้าข้อความออกทั้งหมด (ข้อ 1/2) เหลือแค่ "อยู่ระหว่างรอเอกสารแก้ไข" ล้วนๆ ตามเงื่อนไขเดิม (ข้อ 3 — ยังโผล่
+  // เฉพาะตอน lastEvent.toStation==='s3_2' เหมือนเดิมทุกประการ) formatDurationThai_ ไม่ถูกแก้/ลบทิ้ง (ยังใช้คำนวณ
+  // tooltip ระยะเวลาระหว่างแต่ละครั้งในคอลัมน์ "วันและเวลา" ของตารางด้านบนอยู่ — แก้แค่จุดนี้จุดเดียว)
   if (lastEvent.toStation === 's3_2') {
-    var waitingText = formatDurationThai_(Date.now() - new Date(lastEvent.actionDate).getTime());
-    pendingHtml = '<div class="swft-ih-pending">อยู่ระหว่างรอเอกสารแก้ไข' +
-      (waitingText ? ' — ระยะเวลาที่รอจนถึงปัจจุบัน: ' + escapeHtml_(waitingText) : '') + '</div>';
+    pendingHtml = '<div class="swft-ih-pending">อยู่ระหว่างรอเอกสารแก้ไข</div>';
   }
 
   var returnCount = events.filter(function (ev) { return ev.toStation === 's3_2'; }).length;
@@ -6315,8 +6316,10 @@ PUBLIC_CSS_ += '' +
   '@media (max-width:640px){.swft-ih-table tbody td{height:auto;}' +
   '.swft-ih-note{max-width:none;white-space:normal;overflow:visible;text-overflow:unset;}' +
   '.swft-ih-result{white-space:normal;}}' +
-  '.swft-ih-pending{margin-top:8px;padding:6px 10px;background:#fff6da;border:1px solid #e8c547;' +
-  'border-radius:6px;font-size:12px;color:#8a6300;}' +
+  // 2026-12-02 — requirement "ลบการแสดงระยะเวลารอเอกสารแก้ไข" ข้อ 4: ความสูง/padding กระชับขึ้น (ไม่มีข้อความ
+  // ระยะเวลายาวให้ต้องเผื่อพื้นที่แล้ว) คงแถบสีเหลืองอ่อนเดิม (#fff6da/#e8c547/#8a6300) ไว้ตามที่ระบุ
+  '.swft-ih-pending{margin-top:6px;padding:4px 10px;background:#fff6da;border:1px solid #e8c547;' +
+  'border-radius:6px;font-size:12px;line-height:1.4;color:#8a6300;}' +
   // ส่วนเสริม "ลบระยะเวลารวมออกจากสรุป" — เหลือแค่ตรวจสอบทั้งหมด/ส่งคืนแก้ไข บรรทัดเดียว ไม่มีค่าระยะเวลาอีก
   '.swft-ih-summary{margin-top:8px;padding:6px 10px;background:#f4f8f6;border:1px solid #dce5df;' +
   'border-radius:6px;font-size:12px;color:#1f3b54;}' +
