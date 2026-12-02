@@ -2338,22 +2338,27 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           : '—';
       }
     } else if (state === 'current' && model.eligibleTransitions.length > 1) {
-      // 2026-12-02 — requirement "ปรับ Layout ฟอร์มตรวจสอบเอกสารแบบ Conditional Inline Form": เดิม render ปุ่ม
-      // radio ทั้งหมดก่อน แล้วค่อย render panel ของทุกตัวเลือกต่อท้ายทั้งหมด (ฟอร์มที่เปิดจึงไปโผล่ใต้ตัวเลือก
-      // สุดท้ายเสมอ ไม่ใช่ใต้ตัวเลือกที่กดจริง) เปลี่ยนเป็น 1 loop เดียว ประกบ <label> radio กับ panel ของตัวเอง
-      // เป็นคู่ติดกันทันที (ตัวเลือกที่ i ขึ้นก่อนตัวเลือกที่ i+1 เสมอ — ฟอร์มจึงอยู่ "ระหว่าง" ตัวเลือกที่เลือกกับ
-      // ตัวเลือกถัดไปจริงตามภาพ Mockup) ไม่กระทบ Shared Toggle Script เดิม (STAFF_WORKFLOW_TOGGLE_SCRIPT_ —
-      // ยังเป็น data-wf-toggle/.wtbl-panel ตัวเดียวกัน ปิดตัวอื่นเสมอตอนเปิดใหม่ = "แสดงฟอร์มเพียงชุดเดียว" ข้อ 3
-      // อยู่แล้วโดยไม่ต้องแก้สคริปต์ — เปลี่ยนแค่ตำแหน่ง HTML) ฟอร์ม/field name/form_action/transition_id เดิม
-      // ทุกตัวอักษร (ห้ามเปลี่ยน WorkflowTransitions/Database Schema) ใช้ร่วมกับทุก decision hub ที่มีมากกว่า 2
-      // ตัวเลือกด้วย (เช่น step 7) ตาม "Shared Form Component เดิม" ที่ระบุ — ไม่ได้ทำแยกเฉพาะ step 2
+      // 2026-12-02 (รอบ 2) — BUG FIX "Conditional Inspection Form Layout แสดงผลไม่สมบูรณ์": Root Cause จริง (ตรวจ
+      // CSS ไม่เดา) — รอบก่อนจัด label+input แนวนอน (label 90px คงที่ + input width:160px/min-width:150px คงที่)
+      // แต่ dateInputHtml ทั้งก้อนนี้ไป render อยู่ใน <td class="swft-col-date"> เซลล์เดียว ซึ่งกว้างแค่ 14% ของ
+      // ตาราง (colgroup, ~100-130px จริงที่ 1366px) ความกว้างที่ label+input ต้องการ (90+8+150=248px ขั้นต่ำ) เกิน
+      // ความกว้างเซลล์จริงไปมาก — ตาราง .swft-table เป็น table-layout:fixed (ตั้งใจให้ความกว้างคอลัมน์คงที่ไม่ขยาย
+      // ตามเนื้อหา ตามที่ระบุไว้ตั้งแต่ requirement "ปรับความกว้างตาราง Workflow") เนื้อหาที่กว้างกว่าเซลล์จึงล้น
+      // ทะลุไปทับคอลัมน์ข้างเคียงจริง (ไม่ใช่ขยายคอลัมน์ — fixed layout ไม่ทำแบบนั้น) บางครั้งก็ถูกคอลัมน์ข้างเคียง
+      // ทับเนื้อหาอีกชั้นจนช่องกรอกดูเหมือน "ไม่ปรากฏ" ตามที่รายงาน ไม่ใช่บั๊ก display/visibility/opacity
+      //
+      // Fix: เปลี่ยน Label ให้อยู่ "เหนือ" ช่องกรอกแทนข้างๆ (แนวตั้งทั้งหมด ตามแนวทาง CSS ที่ระบุ) + inputs ใช้
+      // width:100% (box-sizing:border-box) ไม่ใช่ pixel คงที่ ทำให้พอดีกับความกว้างเซลล์จริงเสมอไม่ว่าจะกว้างแค่ไหน
+      // (ข้อ 5 "ไม่ขยายความกว้างจนล้ำคอลัมน์อื่น" เป็นจริงอัตโนมัติ เพราะไม่มี pixel width ตายตัวให้ล้นอีกแล้ว) +
+      // ปรับ DOM ให้ตรงโครงสร้างที่ระบุ (radio + conditional-form อยู่ในคอนเทนเนอร์เดียวกันต่อตัวเลือก —
+      // .swft-branch-item ใหม่ ครอบ .swft-branch-option + .swft-branch-form ของตัวเลือกเดียวกันไว้ด้วยกันชัดเจน
+      // ไม่ใช่ sibling หลวมๆ เหมือนรอบก่อน) ไม่แก้ WorkflowTransitions/field name/form_action/transition_id เดิม
+      // แม้แต่ตัวอักษรเดียว (ตรวจแล้ว — ไม่มี id ซ้ำ, ไม่มี event handler ซ้ำ, STAFF_WORKFLOW_TOGGLE_SCRIPT_ เดิม
+      // ยังทำงานเหมือนเดิมทุกประการ ไม่ต้องแก้สคริปต์)
       dateInputHtml = '<div class="swft-branch-group" role="radiogroup" aria-label="เลือกผลการพิจารณา">';
       model.eligibleTransitions.forEach(function (t) {
         var panelId = 'swft-branch-panel-' + t.transition_id;
         var isReopenOpt = stepPrevValues.wtbl_action === 'state_transition' && stepPrevValues.transition_id === t.transition_id;
-        dateInputHtml += '<label class="swft-branch-option"><input type="radio" class="swft-branch-radio" name="swft_branch_' + n + '"' +
-          ' value="' + escapeHtml_(t.transition_id) + '" data-wf-toggle="' + escapeHtml_(panelId) + '"' + (isReopenOpt ? ' checked' : '') + '>' +
-          '<span>' + escapeHtml_(t.button_label) + '</span></label>';
 
         var targetStation = stationsMap[t.to_state];
         var targetName = targetStation ? splitStationNameDesc_(targetStation.station_name).main : t.to_state;
@@ -2368,13 +2373,10 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         // ไม่ส่ง action_date ไปเลยแปลว่า performStateTransition_ (Actions.gs) ใช้ now() เป็นค่าเริ่มต้นเอง (ของเดิม
         // รองรับอยู่แล้ว ไม่ต้องแก้ backend) ตรงตาม PART B4 "Backend ต้องยังบันทึก Timestamp ตามระบบเดิม"
         //
-        // 2026-12-02 — requirement เดียวกันข้อ 1/2 "Mockup": ช่องหมายเหตุแสดงเฉพาะตัวเลือกที่ requires_note จริง
-        // (WORKFLOW_TRANSITIONS_SEED.note — s2_s3_1 "ครบถ้วน"=false ไม่มีช่องนี้เลย ตรง Mockup กรณี 1 เป๊ะ, s2_s3_2
-        // "ไม่ครบถ้วน"=true มีช่องนี้ ตรง Mockup กรณี 2 — ไม่ได้เดา บังเอิญตรงกับ flag ที่มีอยู่แล้วในระบบ ไม่ใช่
-        // logic ใหม่) เปลี่ยนจาก <textarea> เป็น <input type="text"> ตามภาพ Mockup ("หมายเหตุ [Text Input]") —
-        // ชื่อ field "note" เดิมเป๊ะ ฝั่ง backend (performStateTransition_) อ่าน p.note เป็น string เหมือนกันทั้ง
-        // 2 ชนิด input ไม่ต้องแก้ Actions.gs เลย
-        dateInputHtml += '<div class="wf-confirm wtbl-panel swft-branch-form" id="' + escapeHtml_(panelId) + '"' + (isReopenOpt ? ' data-auto-open="1"' : '') + '>' +
+        // 2026-12-02 — ช่องหมายเหตุแสดงเฉพาะตัวเลือกที่ requires_note จริง (WORKFLOW_TRANSITIONS_SEED.note —
+        // s2_s3_1 "ครบถ้วน"=false ไม่มีช่องนี้เลย, s2_s3_2 "ไม่ครบถ้วน"=true มีช่องนี้ — ไม่ใช่การเดา ของเดิมมี flag
+        // นี้อยู่แล้ว) <input type="text"> แทน textarea ตามภาพ Mockup — ชื่อ field "note" เดิมเป๊ะ ไม่กระทบ backend
+        var panelHtml = '<div class="wf-confirm wtbl-panel swft-branch-form" id="' + escapeHtml_(panelId) + '"' + (isReopenOpt ? ' data-auto-open="1"' : '') + '>' +
           '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form" style="border:none;padding:0;margin:0">' +
           '<input type="hidden" name="form_action" value="state_transition">' +
           '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
@@ -2388,8 +2390,17 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
             '<input class="input swft-branch-input" type="date" name="revision_due_date" value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.revision_due_date || '') : '') + '" required></div>' : '') +
           (t.requires_note ? '<div class="swft-branch-field"><label>หมายเหตุ</label>' +
             '<input class="input swft-branch-input" type="text" name="note" value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.note || '') : '') + '"></div>' : '') +
-          '<div class="swft-branch-actions"><button class="btn-primary swft-branch-submit" type="submit" data-loading-text="กำลังบันทึก...">บันทึก</button></div>' +
+          '<button class="btn-primary swft-branch-submit" type="submit" data-loading-text="กำลังบันทึก...">บันทึก</button>' +
           '</form></div>';
+
+        // 2026-12-02 (รอบ 2) — ข้อ 2 "Radio Button และ Conditional Form อยู่ภายใน Parent Container เดียวกัน":
+        // .swft-branch-item ครอบ option+form ของตัวเลือกเดียวกันไว้ชัดเจน (เดิม sibling หลวมๆ ในกลุ่มเดียว)
+        dateInputHtml += '<div class="swft-branch-item">' +
+          '<label class="swft-branch-option"><input type="radio" class="swft-branch-radio" name="swft_branch_' + n + '"' +
+          ' value="' + escapeHtml_(t.transition_id) + '" data-wf-toggle="' + escapeHtml_(panelId) + '"' + (isReopenOpt ? ' checked' : '') + '>' +
+          '<span>' + escapeHtml_(t.button_label) + '</span></label>' +
+          panelHtml +
+          '</div>';
       });
       dateInputHtml += '</div>';
       bookNoCellHtml = '—'; // ขั้นตอนแตกสาย — เลขหนังสือ (ถ้าใช้) กรอกในฟอร์มย่อยของแต่ละตัวเลือกด้านบนแล้ว ไม่ซ้ำคอลัมน์นี้
@@ -6116,31 +6127,43 @@ PUBLIC_CSS_ += '' +
   '.swft-table .ro-value{background:#eff3f4;border-radius:6px;padding:6px 10px;font-size:13px;' +
   'min-height:auto;border-color:transparent;}' +
   // ข้อ 10/32/33 — checklist/result แบบ radio segmented inline compact (ไม่ใช่ checkbox, เลือกได้ค่าเดียว)
-  '.swft-branch-group{display:flex;flex-direction:column;gap:4px;margin-bottom:4px;}' +
+  // 2026-12-02 (รอบ 2) — BUG FIX "Conditional Inspection Form Layout แสดงผลไม่สมบูรณ์": Root Cause จริง (ไม่เดา) —
+  // ช่องกรอกรอบก่อนกว้างคงที่ 150-180px + label แนวนอน 90px (ต้องการพื้นที่แนวนอนขั้นต่ำ ~250px) แต่ก้อนนี้ไป
+  // render อยู่ใน <td class="swft-col-date"> เซลล์เดียวที่กว้างแค่ 14% ของตาราง (.swft-table table-layout:fixed —
+  // คอลัมน์ไม่ขยายตามเนื้อหาโดยตั้งใจ ตาม requirement ก่อนหน้า "ปรับความกว้างตาราง") เนื้อหาที่กว้างกว่าเซลล์จึงล้น
+  // ทับคอลัมน์ข้างเคียงจริง/ถูกคอลัมน์ข้างเคียงทับจนช่องกรอกดูเหมือน "ไม่ปรากฏ" (ไม่ใช่บั๊ก display/visibility)
+  // Fix: ย้าย Label ไปไว้ "เหนือ" ช่องกรอกแทนข้างๆ (แนวตั้งทั้งหมด) + inputs/ปุ่มใช้ width:100% (box-sizing:
+  // border-box) ไม่ใช่ pixel คงที่ ให้พอดีกับความกว้างเซลล์จริงเสมอไม่ว่าแคบแค่ไหน (ข้อ 5 "ไม่ขยายความกว้างจนล้ำ
+  // คอลัมน์อื่น" เป็นจริงอัตโนมัติ) max-width:240px เป็นเพดานไว้เฉพาะตอนคอลัมน์กว้างพอ (ข้อ 5 "200-240px เมื่อ
+  // พื้นที่เพียงพอ") เพิ่ม min-width:0 ให้ flex container ทุกชั้น (ค่า default ของ flex item คือ min-width:auto
+  // ซึ่งปฏิเสธการหดตัวต่ำกว่าความกว้างเนื้อหาเดิม — ต้นเหตุร่วมที่ทำให้คอลัมน์อื่นเหลื่อมด้วย)
+  '.swft-branch-group{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:0;' +
+  'margin-bottom:4px;}' +
+  // ข้อ 2 — ครอบ radio+conditional-form ของตัวเลือกเดียวกันไว้ในคอนเทนเนอร์เดียวกันชัดเจน (เดิมเป็น sibling หลวมๆ)
+  '.swft-branch-item{display:flex;flex-direction:column;min-width:0;}' +
   '.swft-branch-option{display:flex;align-items:center;gap:6px;font-size:.76rem;color:var(--text);' +
-  'border:1px solid var(--border);border-radius:8px;padding:4px 8px;cursor:pointer;background:#fff;}' +
-  '.swft-branch-option input{margin:0;cursor:pointer;}' +
-  // ข้อ 32 — "ไม่ต้องทำ card ใหญ่" ฟอร์มย่อยที่เผยออกมา compact กว่า .wf-confirm เดิม (รอบก่อนหน้าเป็น popup
-  // ลอยกลางจอ รอบนี้ inline อยู่ในเซลล์เดียวกันแล้ว ไม่ต้องมี shadow/title ใหญ่)
-  // 2026-12-02 — requirement "Conditional Inline Form" ข้อ 4: ไม่สร้างกรอบ/Card ซ้อนอีกเลย (เอา border/background
-  // เดิมออกทั้งคู่) เยื้อง 24px จาก radio ("ประมาณ 24px" ตามที่ระบุ) — ตัว panel นี้เป็น .wtbl-panel ที่
-  // STAFF_WORKFLOW_TOGGLE_SCRIPT_ สลับ display ด้วย inline style เป็น "block" เสมอ (ดู panelDisplay() เดิม) จึง
-  // ไม่ใช้ display:flex ที่ตัว panel เอง (จะถูก inline style ทับเวลาเปิด) ใช้ margin-bottom ของแต่ละแถวแทน
-  '.swft-branch-form{padding:0;margin:4px 0 4px 24px;border:none;background:none;box-shadow:none;' +
-  'font-family:Sarabun,sans-serif;font-size:13px;}' +
-  // ข้อ 4 — Label 90px + Input 150-180px บรรทัดเดียวกัน, สูง 30-32px, ห่างกันบรรทัดละ 6px
-  '.swft-branch-field{display:flex;align-items:center;gap:8px;margin-bottom:6px;}' +
-  '.swft-branch-field label{flex:0 0 90px;font-size:13px;color:var(--text);font-family:Sarabun,sans-serif;}' +
-  '.swft-branch-input{width:160px;max-width:180px;min-width:150px;height:32px;box-sizing:border-box;' +
+  'border:1px solid var(--border);border-radius:8px;padding:4px 8px;cursor:pointer;background:#fff;' +
+  'min-width:0;}' +
+  '.swft-branch-option input{margin:0;cursor:pointer;flex-shrink:0;}' +
+  '.swft-branch-option span{min-width:0;overflow-wrap:break-word;}' +
+  // ข้อ 32 — "ไม่ต้องทำ card ใหญ่" ไม่มีกรอบ/พื้นหลัง (ข้อ 5 "ไม่สร้างกรอบซ้อน") — panel นี้เป็น .wtbl-panel ที่
+  // STAFF_WORKFLOW_TOGGLE_SCRIPT_ สลับ display ด้วย inline style เป็น "block" เสมอ (panelDisplay() เดิม) จึงตั้ง
+  // display:flex ตรงนี้ไม่ได้ (จะถูก inline style ทับเวลาเปิดอยู่ดี ไม่มีผลเสีย แค่ไม่จำเป็น) ใช้ gap ระหว่างแถว
+  // ผ่าน margin-bottom ของ .swft-branch-field แต่ละแถวแทน — เยื้อง ~20px จาก radio ตามแนวทางที่ระบุ
+  '.swft-branch-form{padding-inline-start:20px;margin:4px 0 4px 0;border:none;background:none;box-shadow:none;' +
+  'box-sizing:border-box;width:100%;min-width:0;font-family:Sarabun,sans-serif;font-size:13px;}' +
+  // ข้อ 5 — Label อยู่เหนือช่องกรอก (แนวตั้ง) ระยะห่างองค์ประกอบ 4-6px
+  '.swft-branch-field{display:flex;flex-direction:column;gap:3px;margin-bottom:6px;min-width:0;' +
+  'max-width:240px;}' +
+  '.swft-branch-field label{font-size:13px;color:var(--text);font-family:Sarabun,sans-serif;}' +
+  // ข้อ 5 — Date Picker/Text Input กว้างเท่ากัน (ทั้งคู่ width:100% ของ .swft-branch-field เดียวกัน) สูง 32px
+  // กว้างได้ถึง ~240px เมื่อพื้นที่เพียงพอ แต่หดตามเซลล์จริงได้เสมอ (ไม่ใช่ pixel ตายตัว — นี่คือจุดที่แก้บั๊ก)
+  '.swft-branch-input{width:100%;min-width:0;height:32px;box-sizing:border-box;' +
   'font-size:13px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;' +
   'font-family:Sarabun,sans-serif;}' +
-  // ข้อ 4 — ปุ่มบันทึกชิดขวาตรงกับช่องกรอก (เยื้องเท่า label 90px+gap 8px แล้ว justify-content:flex-end ภายใน
-  // ความกว้างเดียวกับช่องกรอก ปุ่มจึงชนขอบขวาของ Input ไม่ใช่ชนขอบขวาสุดของแถว)
-  '.swft-branch-actions{display:flex;justify-content:flex-end;width:180px;margin:2px 0 0 98px;}' +
-  '.swft-branch-submit{font-size:13px;padding:6px 14px;font-family:Sarabun,sans-serif;}' +
-  // มือถือ — พื้นที่แคบ ปล่อย Label/Input/ปุ่มเรียงเต็มความกว้างแทน (ข้อ "ไม่ลดขนาดตัวอักษรจนอ่านยาก" — คง 13px เดิม)
-  '@media (max-width:480px){.swft-branch-field{flex-wrap:wrap;}.swft-branch-field label{flex:0 0 100%;}' +
-  '.swft-branch-input{width:100%;max-width:100%;}.swft-branch-actions{width:100%;margin-left:24px;}}' +
+  // ข้อ 5 — ปุ่มบันทึกอยู่ใต้ช่องกรอกสุดท้าย กว้างเท่าช่องกรอก (ไม่ใช่ fixed width ที่อาจล้นเซลล์)
+  '.swft-branch-submit{width:100%;max-width:240px;min-width:0;box-sizing:border-box;font-size:13px;' +
+  'padding:6px 14px;font-family:Sarabun,sans-serif;text-align:center;margin-top:2px;}' +
   // ข้อ 21 — Drawer ด้านขวา 360-420px, shadow เบา, เต็ม viewport, ปุ่ม X มุมขวาบน
   '.swft-drawer-overlay{position:fixed;inset:0;background:rgba(20,40,55,.35);opacity:0;visibility:hidden;' +
   'transition:opacity .15s;z-index:200;}' +
