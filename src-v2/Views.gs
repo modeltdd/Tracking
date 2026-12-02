@@ -2338,6 +2338,15 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
           : '—';
       }
     } else if (state === 'current' && model.eligibleTransitions.length > 1) {
+      // 2026-12-02 — requirement "ปรับ Layout ฟอร์มตรวจสอบเอกสารแบบ Conditional Inline Form": เดิม render ปุ่ม
+      // radio ทั้งหมดก่อน แล้วค่อย render panel ของทุกตัวเลือกต่อท้ายทั้งหมด (ฟอร์มที่เปิดจึงไปโผล่ใต้ตัวเลือก
+      // สุดท้ายเสมอ ไม่ใช่ใต้ตัวเลือกที่กดจริง) เปลี่ยนเป็น 1 loop เดียว ประกบ <label> radio กับ panel ของตัวเอง
+      // เป็นคู่ติดกันทันที (ตัวเลือกที่ i ขึ้นก่อนตัวเลือกที่ i+1 เสมอ — ฟอร์มจึงอยู่ "ระหว่าง" ตัวเลือกที่เลือกกับ
+      // ตัวเลือกถัดไปจริงตามภาพ Mockup) ไม่กระทบ Shared Toggle Script เดิม (STAFF_WORKFLOW_TOGGLE_SCRIPT_ —
+      // ยังเป็น data-wf-toggle/.wtbl-panel ตัวเดียวกัน ปิดตัวอื่นเสมอตอนเปิดใหม่ = "แสดงฟอร์มเพียงชุดเดียว" ข้อ 3
+      // อยู่แล้วโดยไม่ต้องแก้สคริปต์ — เปลี่ยนแค่ตำแหน่ง HTML) ฟอร์ม/field name/form_action/transition_id เดิม
+      // ทุกตัวอักษร (ห้ามเปลี่ยน WorkflowTransitions/Database Schema) ใช้ร่วมกับทุก decision hub ที่มีมากกว่า 2
+      // ตัวเลือกด้วย (เช่น step 7) ตาม "Shared Form Component เดิม" ที่ระบุ — ไม่ได้ทำแยกเฉพาะ step 2
       dateInputHtml = '<div class="swft-branch-group" role="radiogroup" aria-label="เลือกผลการพิจารณา">';
       model.eligibleTransitions.forEach(function (t) {
         var panelId = 'swft-branch-panel-' + t.transition_id;
@@ -2345,11 +2354,7 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         dateInputHtml += '<label class="swft-branch-option"><input type="radio" class="swft-branch-radio" name="swft_branch_' + n + '"' +
           ' value="' + escapeHtml_(t.transition_id) + '" data-wf-toggle="' + escapeHtml_(panelId) + '"' + (isReopenOpt ? ' checked' : '') + '>' +
           '<span>' + escapeHtml_(t.button_label) + '</span></label>';
-      });
-      dateInputHtml += '</div>';
-      model.eligibleTransitions.forEach(function (t) {
-        var panelId = 'swft-branch-panel-' + t.transition_id;
-        var isReopen = stepPrevValues.wtbl_action === 'state_transition' && stepPrevValues.transition_id === t.transition_id;
+
         var targetStation = stationsMap[t.to_state];
         var targetName = targetStation ? splitStationNameDesc_(targetStation.station_name).main : t.to_state;
         var needsDueDate = REVISION_DUE_DATE_STATE_KEYS_[t.to_state];
@@ -2362,23 +2367,31 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
         // แสดงช่องกรอกวันที่/เลขหนังสือ" ตามที่ระบุเดิม (book_no ถูก usesBookNo gate อยู่แล้ว — เพิ่มแค่ action_date)
         // ไม่ส่ง action_date ไปเลยแปลว่า performStateTransition_ (Actions.gs) ใช้ now() เป็นค่าเริ่มต้นเอง (ของเดิม
         // รองรับอยู่แล้ว ไม่ต้องแก้ backend) ตรงตาม PART B4 "Backend ต้องยังบันทึก Timestamp ตามระบบเดิม"
-        dateInputHtml += '<div class="wf-confirm wtbl-panel swft-branch-form" id="' + escapeHtml_(panelId) + '"' + (isReopen ? ' data-auto-open="1"' : '') + '>' +
+        //
+        // 2026-12-02 — requirement เดียวกันข้อ 1/2 "Mockup": ช่องหมายเหตุแสดงเฉพาะตัวเลือกที่ requires_note จริง
+        // (WORKFLOW_TRANSITIONS_SEED.note — s2_s3_1 "ครบถ้วน"=false ไม่มีช่องนี้เลย ตรง Mockup กรณี 1 เป๊ะ, s2_s3_2
+        // "ไม่ครบถ้วน"=true มีช่องนี้ ตรง Mockup กรณี 2 — ไม่ได้เดา บังเอิญตรงกับ flag ที่มีอยู่แล้วในระบบ ไม่ใช่
+        // logic ใหม่) เปลี่ยนจาก <textarea> เป็น <input type="text"> ตามภาพ Mockup ("หมายเหตุ [Text Input]") —
+        // ชื่อ field "note" เดิมเป๊ะ ฝั่ง backend (performStateTransition_) อ่าน p.note เป็น string เหมือนกันทั้ง
+        // 2 ชนิด input ไม่ต้องแก้ Actions.gs เลย
+        dateInputHtml += '<div class="wf-confirm wtbl-panel swft-branch-form" id="' + escapeHtml_(panelId) + '"' + (isReopenOpt ? ' data-auto-open="1"' : '') + '>' +
           '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form" style="border:none;padding:0;margin:0">' +
           '<input type="hidden" name="form_action" value="state_transition">' +
           '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
           '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
           '<input type="hidden" name="transition_id" value="' + escapeHtml_(t.transition_id) + '">' +
-          (usesCheckbox ? '' : '<div class="field"><label>' + dateFieldLabel + '</label>' +
-          '<input class="input" type="date" name="action_date" value="' + escapeHtml_(isReopen ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required></div>') +
-          (usesBookNo ? '<div class="field"><label>เลขหนังสือ</label>' +
-            '<input class="input" type="text" name="book_no" value="' + escapeHtml_(isReopen ? (stepPrevValues.book_no || '') : '') + '"></div>' : '') +
-          (needsDueDate ? '<div class="field"><label>วันครบกำหนดแก้ไข</label>' +
-            '<input class="input" type="date" name="revision_due_date" value="' + escapeHtml_(isReopen ? (stepPrevValues.revision_due_date || '') : '') + '" required></div>' : '') +
-          '<div class="field"><label>หมายเหตุ' + (t.requires_note ? '' : ' (ถ้ามี)') + '</label>' +
-          '<textarea class="input" name="note" rows="2">' + escapeHtml_(isReopen ? (stepPrevValues.note || '') : '') + '</textarea></div>' +
-          '<button class="btn-primary swft-branch-submit" type="submit" data-loading-text="กำลังบันทึก...">ยืนยัน' + escapeHtml_(t.button_label) + '</button>' +
+          (usesCheckbox ? '' : '<div class="swft-branch-field"><label>' + dateFieldLabel + '</label>' +
+          '<input class="input swft-branch-input" type="date" name="action_date" value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required></div>') +
+          (usesBookNo ? '<div class="swft-branch-field"><label>เลขหนังสือ</label>' +
+            '<input class="input swft-branch-input" type="text" name="book_no" value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.book_no || '') : '') + '"></div>' : '') +
+          (needsDueDate ? '<div class="swft-branch-field"><label>วันครบกำหนดแก้ไข</label>' +
+            '<input class="input swft-branch-input" type="date" name="revision_due_date" value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.revision_due_date || '') : '') + '" required></div>' : '') +
+          (t.requires_note ? '<div class="swft-branch-field"><label>หมายเหตุ</label>' +
+            '<input class="input swft-branch-input" type="text" name="note" value="' + escapeHtml_(isReopenOpt ? (stepPrevValues.note || '') : '') + '"></div>' : '') +
+          '<div class="swft-branch-actions"><button class="btn-primary swft-branch-submit" type="submit" data-loading-text="กำลังบันทึก...">บันทึก</button></div>' +
           '</form></div>';
       });
+      dateInputHtml += '</div>';
       bookNoCellHtml = '—'; // ขั้นตอนแตกสาย — เลขหนังสือ (ถ้าใช้) กรอกในฟอร์มย่อยของแต่ละตัวเลือกด้านบนแล้ว ไม่ซ้ำคอลัมน์นี้
     } else if (usesCheckbox) {
       // Step 4-6 ที่ยังไม่ถึง/ข้าม/ไม่มีสิทธิ์ — checkbox ว่าง disabled เสมอ (ข้าม/ติ๊กล่วงหน้าไม่ได้ — PART E1)
@@ -6109,11 +6122,25 @@ PUBLIC_CSS_ += '' +
   '.swft-branch-option input{margin:0;cursor:pointer;}' +
   // ข้อ 32 — "ไม่ต้องทำ card ใหญ่" ฟอร์มย่อยที่เผยออกมา compact กว่า .wf-confirm เดิม (รอบก่อนหน้าเป็น popup
   // ลอยกลางจอ รอบนี้ inline อยู่ในเซลล์เดียวกันแล้ว ไม่ต้องมี shadow/title ใหญ่)
-  '.swft-branch-form{padding:8px;margin-top:4px;border:1px dashed var(--border);border-radius:8px;background:#f9fbfc;' +
-  'box-shadow:none;}' +
-  '.swft-branch-form .field{margin-bottom:6px;}' +
-  '.swft-branch-form .field label{font-size:.72rem;}' +
-  '.swft-branch-submit{font-size:.76rem;padding:6px 14px;}' +
+  // 2026-12-02 — requirement "Conditional Inline Form" ข้อ 4: ไม่สร้างกรอบ/Card ซ้อนอีกเลย (เอา border/background
+  // เดิมออกทั้งคู่) เยื้อง 24px จาก radio ("ประมาณ 24px" ตามที่ระบุ) — ตัว panel นี้เป็น .wtbl-panel ที่
+  // STAFF_WORKFLOW_TOGGLE_SCRIPT_ สลับ display ด้วย inline style เป็น "block" เสมอ (ดู panelDisplay() เดิม) จึง
+  // ไม่ใช้ display:flex ที่ตัว panel เอง (จะถูก inline style ทับเวลาเปิด) ใช้ margin-bottom ของแต่ละแถวแทน
+  '.swft-branch-form{padding:0;margin:4px 0 4px 24px;border:none;background:none;box-shadow:none;' +
+  'font-family:Sarabun,sans-serif;font-size:13px;}' +
+  // ข้อ 4 — Label 90px + Input 150-180px บรรทัดเดียวกัน, สูง 30-32px, ห่างกันบรรทัดละ 6px
+  '.swft-branch-field{display:flex;align-items:center;gap:8px;margin-bottom:6px;}' +
+  '.swft-branch-field label{flex:0 0 90px;font-size:13px;color:var(--text);font-family:Sarabun,sans-serif;}' +
+  '.swft-branch-input{width:160px;max-width:180px;min-width:150px;height:32px;box-sizing:border-box;' +
+  'font-size:13px;padding:4px 8px;border:1px solid var(--border);border-radius:6px;' +
+  'font-family:Sarabun,sans-serif;}' +
+  // ข้อ 4 — ปุ่มบันทึกชิดขวาตรงกับช่องกรอก (เยื้องเท่า label 90px+gap 8px แล้ว justify-content:flex-end ภายใน
+  // ความกว้างเดียวกับช่องกรอก ปุ่มจึงชนขอบขวาของ Input ไม่ใช่ชนขอบขวาสุดของแถว)
+  '.swft-branch-actions{display:flex;justify-content:flex-end;width:180px;margin:2px 0 0 98px;}' +
+  '.swft-branch-submit{font-size:13px;padding:6px 14px;font-family:Sarabun,sans-serif;}' +
+  // มือถือ — พื้นที่แคบ ปล่อย Label/Input/ปุ่มเรียงเต็มความกว้างแทน (ข้อ "ไม่ลดขนาดตัวอักษรจนอ่านยาก" — คง 13px เดิม)
+  '@media (max-width:480px){.swft-branch-field{flex-wrap:wrap;}.swft-branch-field label{flex:0 0 100%;}' +
+  '.swft-branch-input{width:100%;max-width:100%;}.swft-branch-actions{width:100%;margin-left:24px;}}' +
   // ข้อ 21 — Drawer ด้านขวา 360-420px, shadow เบา, เต็ม viewport, ปุ่ม X มุมขวาบน
   '.swft-drawer-overlay{position:fixed;inset:0;background:rgba(20,40,55,.35);opacity:0;visibility:hidden;' +
   'transition:opacity .15s;z-index:200;}' +
