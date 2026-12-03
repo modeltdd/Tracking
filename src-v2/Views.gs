@@ -3567,8 +3567,16 @@ function renderPubFixedTimeline_(fixedSteps) {
  * ใหม่ (pass/revision2/revision3/fail) ให้ entry.outcome
  */
 function renderOwnerMilestoneItem_(entry, hideDueDate) {
-  var icon = entry.state === 'current' ? '&#9679;' : (entry.state === 'done' ? '&#10003;' : '&#9675;');
-  var stateClass = entry.skipped ? 'upcoming owner-tl-skip' : entry.state;
+  // 2026-12-03 — requirement "UI UPDATE — Final Step Green Checkmark": ขั้นตอนสุดท้าย (isLastStep, "แจ้งผลให้
+  // หน่วยงานต้นสังกัด") พอเข้าสู่ขั้นตอนนี้ (state='current' จริง — ไม่ได้แก้ current_state/WorkflowTransitions/
+  // Completed State ใดๆ ในฐานข้อมูลเลย แยก Visual ล้วนๆ ตรงจุด render นี้) ให้ Marker/เส้นเชื่อมแสดงเหมือน "done"
+  // (วงกลมเขียว #1f8a4c + ✓ ขาว, ขนาดเท่าขั้นตอนอื่นเพราะ .pub-tl-done ไม่ขยายขนาดเหมือน .pub-tl-current) reuse
+  // class/สี .pub-tl-done เดิมตรงๆ ไม่สร้าง CSS ใหม่ — badge "สถานะปัจจุบัน" ด้านล่างยังเช็ค entry.state จริงแยกไว้
+  // ไม่ใช้ markerState จึงยังโชว์ตามสถานะจริงต่อไปตามข้อ 4 ขั้นตอนที่ 1-7 ไม่เข้าเงื่อนไขนี้ (isLastStep=false) จึง
+  // แสดงผลเหมือนเดิมทุกประการ
+  var markerState = (entry.isLastStep && entry.state === 'current') ? 'done' : entry.state;
+  var icon = markerState === 'current' ? '&#9679;' : (markerState === 'done' ? '&#10003;' : '&#9675;');
+  var stateClass = entry.skipped ? 'upcoming owner-tl-skip' : markerState;
   var badges = '';
   if (entry.state === 'current') badges += '<span class="pub-tl-badge">สถานะปัจจุบัน</span>';
   if (entry.isLastStep) badges += '<span class="pub-tl-badge pub-tl-badge-last">ขั้นตอนสุดท้าย</span>';
