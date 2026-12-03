@@ -4620,6 +4620,25 @@ function sc2CardCss_() {
     '.sc2-org-name{font-size:15.5px;font-weight:700;color:#1f3b54;word-wrap:break-word;overflow-wrap:anywhere;}' +
     '.sc2-org-meta{font-size:13px;color:#64748b;margin-top:3px;}' +
     '.sc2-org-meta b{color:#1f3b54;font-weight:600;}' +
+    // 2026-12-03 — requirement "UX/UI REDESIGN — Compact Organization Bar" ข้อ 3/4: แถบเดียวบรรทัดเดียว แทน
+    // .sc2-section/.sc2-org-box เดิมของส่วนนี้โดยเฉพาะ (คลาสเดิมด้านบนไม่ได้ลบ — อีก 3 ส่วนยังใช้ sc2SectionHtml_
+    // อยู่) margin ซ้าย-ขวาเท่า padding ของ .sc2-section เดิม (18px) ให้แนวขอบตรงกับเนื้อหาส่วนอื่นในการ์ด
+    '.sc2-orgbar{display:flex;align-items:center;flex-wrap:nowrap;gap:10px;background:#f4f8f6;' +
+    'border:1px solid #dce5df;border-radius:8px;padding:8px 12px;min-height:40px;box-sizing:border-box;' +
+    'margin:14px 18px;font-family:Sarabun,sans-serif;font-size:13.5px;color:#1f3b54;}' +
+    '.sc2-orgbar-head{display:flex;align-items:center;gap:6px;color:#64748b;flex-shrink:0;}' +
+    '.sc2-orgbar-icon{font-size:14px;line-height:1;}' +
+    '.sc2-orgbar-label{white-space:nowrap;}' +
+    '.sc2-orgbar-group{display:flex;align-items:center;gap:6px;min-width:0;}' +
+    '.sc2-orgbar-type{display:inline-block;flex-shrink:0;background:#e1f1e6;color:#196b43;font-size:11.5px;' +
+    'font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap;}' +
+    '.sc2-orgbar-name{font-weight:600;color:#1f3b54;min-width:0;overflow-wrap:anywhere;}' +
+    '.sc2-orgbar-meta{display:flex;align-items:center;gap:4px;flex-shrink:0;color:#64748b;white-space:nowrap;}' +
+    '.sc2-orgbar-metaicon{font-size:14px;line-height:1;}' +
+    '.sc2-orgbar-sep{width:1px;align-self:stretch;background:#dce5df;flex-shrink:0;}' +
+    // ข้อ 4 — Mobile: อนุญาตขึ้นบรรทัดใหม่ตามพื้นที่จริง (ตัดเส้นแบ่งแนวตั้งออกตอนห่อบรรทัด ดูแปลกถ้าเส้นมายืนอยู่
+    // กลางบรรทัดใหม่)
+    '@media (max-width:560px){.sc2-orgbar{flex-wrap:wrap;min-height:auto;}.sc2-orgbar-sep{display:none;}}' +
     '.sc2-grid-3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;}' +
     '.sc2-field{background:#f5f8f7;border:1px solid #e3ebe8;border-radius:10px;padding:8px 12px;min-width:0;}' +
     '.sc2-field-label{font-size:11px;color:#64748b;margin-bottom:3px;}' +
@@ -4699,24 +4718,32 @@ function renderWorkSavedDataCard_(ss, work) {
     regNoHtml +
     '</div>';
 
-  // ข้อมูลหน่วยงาน — กล่องเดียวแนวนอน (แก้ปัญหาเดิม "ชื่อหน่วยงานยืดเต็มแถว") ประเภทเป็น badge เล็กซ้าย, ชื่อ
-  // หน่วยงานตัวหนา, บรรทัดรอง จังหวัด+โทร (เบอร์โทรผ่าน sc2FormatPhone_ กู้เลข 0 นำหน้า — แสดงผลเท่านั้น ไม่แก้
-  // ค่าจริงในชีต) organization_type ไม่มีจริงใน Works ต้อง derive จาก organization_id ย้อนหา OrganizationMaster
+  // 2026-12-03 — requirement "UX/UI REDESIGN — Compact Organization Bar": ยุบจาก sc2SectionHtml_ (หัวข้อแยก
+  // บรรทัดบน + กล่องข้อมูลซ้อนด้านล่าง + จังหวัด/โทร แยกบรรทัดที่สอง) เหลือแถบเดียวบรรทัดเดียว ตาม Reference
+  // Design แบบที่ 1 — ไม่ใช้ sc2SectionHtml_ ร่วม (คลาสนั้นยังใช้กับอีก 3 ส่วน — forwarding/work/committee — ไม่แตะ)
+  // organization_type ไม่มีจริงใน Works ต้อง derive จาก organization_id ย้อนหา OrganizationMaster เหมือนเดิม
+  // เบอร์โทรผ่าน sc2FormatPhone_ เดิม (กู้เลข 0 นำหน้า แสดงผลเท่านั้น ไม่แก้ค่าจริงในชีต) ไม่มีเบอร์โทร = ไม่แสดง
+  // ส่วนนั้นเลย (ข้อ 5) ต่อ segment ด้วยเส้นแบ่งแนวตั้ง (.sc2-orgbar-sep) เฉพาะระหว่าง segment ที่มีค่าจริงเท่านั้น
+  // (array.join แทนการเช็คทีละจุด กัน separator ลอยไม่มีอะไรตามหลัง)
   var orgMasterRow = work.organization_id ? findOrganizationMasterById_(ss, work.organization_id) : null;
   var orgTypeText = orgMasterRow ? orgMasterRow.organization_type : '';
   var phoneText = sc2FormatPhone_(work.phone);
-  var orgMetaParts = [];
-  if (work.province) orgMetaParts.push('จังหวัด <b>' + escapeHtml_(work.province) + '</b>');
-  if (phoneText) orgMetaParts.push('โทร <b>' + escapeHtml_(phoneText) + '</b>');
-  var orgBodyHtml = '' +
-    '<div class="sc2-org-box">' +
-    (orgTypeText ? '<div class="sc2-org-type">' + escapeHtml_(orgTypeText) + '</div>' : '') +
-    '<div class="sc2-org-main">' +
-    '<div class="sc2-org-name">' + escapeHtml_(work.org_from || '-') + '</div>' +
-    (orgMetaParts.length ? '<div class="sc2-org-meta">' + orgMetaParts.join('&nbsp;&nbsp;&nbsp;') + '</div>' : '') +
-    '</div>' +
-    '</div>';
-  var orgInfoHtml = sc2SectionHtml_('&#127973;', 'ข้อมูลหน่วยงาน', orgBodyHtml);
+  var orgBarSegments = [];
+  orgBarSegments.push('<span class="sc2-orgbar-head"><span class="sc2-orgbar-icon" aria-hidden="true">&#127973;</span>' +
+    '<span class="sc2-orgbar-label">ข้อมูลหน่วยงาน</span></span>');
+  orgBarSegments.push('<span class="sc2-orgbar-group">' +
+    (orgTypeText ? '<span class="sc2-orgbar-type">' + escapeHtml_(orgTypeText) + '</span>' : '') +
+    '<span class="sc2-orgbar-name">' + escapeHtml_(work.org_from || '-') + '</span></span>');
+  if (work.province) {
+    orgBarSegments.push('<span class="sc2-orgbar-meta"><span class="sc2-orgbar-metaicon" aria-hidden="true">&#128205;</span>' +
+      escapeHtml_(work.province) + '</span>');
+  }
+  if (phoneText) {
+    orgBarSegments.push('<span class="sc2-orgbar-meta"><span class="sc2-orgbar-metaicon" aria-hidden="true">&#128222;</span>' +
+      escapeHtml_(phoneText) + '</span>');
+  }
+  var orgInfoHtml = '<div class="sc2-orgbar">' +
+    orgBarSegments.join('<span class="sc2-orgbar-sep" aria-hidden="true"></span>') + '</div>';
 
   // ข้อมูลหนังสือนำส่ง — grid 3 คอลัมน์เท่ากัน วันที่แสดงเฉพาะวันที่ พ.ศ. ไม่มีเวลา (formatDateDDMMYYYYBuddhist_ เดิม)
   var forwardingBodyHtml = '<div class="sc2-grid-3">' +
