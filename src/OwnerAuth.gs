@@ -1225,7 +1225,7 @@ function renderOwnerDashboardBody_(ss, work, baseUrl, sessionId) {
   // (class .owner-page-subtitle ใน CSS ยังอยู่ ไม่ลบ เผื่อย้อนใช้ภายหลัง — ไม่มีจุดอื่นอ้างอิง class นี้อีก)
   var headerHtml = '' +
     '<div class="owner-page-header">' +
-    '<div><div class="owner-page-title">ผลการติดตามสถานะ อวช.</div></div>' +
+    '<div><div class="owner-page-title">สถานะการดำเนินการประเมินผลงานวิชาการ เขตสุขภาพที่ 11</div></div>' +
     // 2026-10-12 รอบ 19 — onclick ล้าง localStorage ของ SPA flow (OWNER_LOGIN_SPA_SCRIPT_) ก่อน navigate ออก
     // กันเคส login ใหม่/คนอื่นมาเปิดเครื่องเดียวกันแล้วเจอ session ค้างใน localStorage (ปุ่มนี้ยัง navigate ไป
     // logoutUrl เดิมเหมือนเดิมทุกประการ — มี user gesture จริงจากการคลิก ไม่ใช่ auto-redirect ไม่ติด sandbox)
