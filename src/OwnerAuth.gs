@@ -1006,11 +1006,12 @@ function renderOwnerTimelineSection_(milestones) {
     '</span><span class="owner-tl-toggle-arrow">&#9660;</span>' +
     '</summary>' +
     '<div class="owner-tl-wrap"><div class="pub-timeline">' +
-    // 2026-11-24 ตาม Requirement ล่าสุดข้อ 3 — Owner View (หน้านี้เท่านั้น) ไม่ต้องแสดงวันที่ใต้ "ขั้นตอนที่ 3" ใน
-    // Timeline (hideDueDate=true ที่ renderOwnerMilestoneItem_, Views.gs) หน้า Public Search
-    // (renderOwnerMilestoneTimelineSection_, Views.gs) ที่ reuse renderer ตัวเดียวกันไม่ส่ง flag นี้ จึงยังแสดงวันที่
-    // เหมือนเดิมทุกประการ ไม่กระทบ
-    milestones.map(function (entry) { return renderOwnerMilestoneItem_(entry, true); }).join('') + '</div></div>' +
+    // 2026-12-03 — requirement "UI UPDATE — Consolidate Revision Due Date into Owner Timeline" ยกเลิก hideDueDate
+    // ที่หน้านี้ (เดิม 2026-11-24 ตั้งใจซ่อนไว้เพราะตอนนั้นกล่อง "รายการที่ต้องแก้ไข" ด้านล่างแสดงวันที่ซ้ำอยู่แล้ว
+    // — ตอนนี้กล่องนั้นถูกลบออกไปแล้วตามสเปควันนี้ ข้อ 5 จึงไม่มีจุดไหนในหน้า Owner Dashboard แสดงวันครบกำหนดเลย
+    // ถ้ายังซ่อนที่นี่ต่อ) หน้า Public Search (renderOwnerMilestoneTimelineSection_, Views.gs) ที่ reuse renderer
+    // ตัวเดียวกันไม่เคยส่ง flag นี้อยู่แล้ว ไม่กระทบ
+    milestones.map(function (entry) { return renderOwnerMilestoneItem_(entry, false); }).join('') + '</div></div>' +
     '</details>';
 }
 
