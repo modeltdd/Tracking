@@ -663,7 +663,10 @@ function buildOwnerRevisionTimeline_(steps, stationsMap, work) {
       // 2026-10-21 ตามข้อแก้ไขผู้บริหาร — วันครบกำหนดแก้ไข แสดงเฉพาะ s7_2/s7_3 เท่านั้น คงอยู่ตลอดเส้นทางแก้ไข
       // (ขั้นตอนนี้ resolve จาก history ไม่ใช่ station ปัจจุบัน จึงยังโชว์ต่อแม้งานเดินไปถึง 8.x/9.x แล้วก็ตาม)
       if (REVISION_DUE_DATE_STATE_KEYS_[resolvedFirstRound.key]) {
-        entry.outcome.dueDateText = formatDateDDMMYYYYBuddhist_(work.revision_due_date);
+        // 2026-12-03 — ผู้ใช้ขอให้ format วันที่ตรงนี้ตรงกับที่แสดงอยู่แล้วในหน้าเดียวกัน (แถบ "ขั้นตอนปัจจุบัน"
+        // ด้านบน, renderOwnerResultCard_ OwnerAuth.gs ใช้ formatThaiDateOnly_ อยู่แล้ว) เปลี่ยนจาก
+        // formatDateDDMMYYYYBuddhist_ (dd/mm/yyyy) เป็น formatThaiDateOnly_ ("3 ก.พ. 2570") ให้ตรงกัน
+        entry.outcome.dueDateText = formatThaiDateOnly_(work.revision_due_date);
       }
     }
 
