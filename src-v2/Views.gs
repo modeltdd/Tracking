@@ -3468,29 +3468,13 @@ function renderPublicResultBody_(work, data, baseUrl) {
     renderPubOwnerRow_('ประเภทผลงาน', work.work_type) +
     '</div>';
 
+  // 2026-12-03 — requirement "UI UPDATE — Consolidate Revision Due Date into Owner Timeline" PART 5: ลบกล่อง
+  // "รายการที่ต้องแก้ไข" ออกทั้งหมด (วันครบกำหนดย้ายไปต่อท้ายผลการพิจารณาใน Timeline ขั้นตอนที่ 3 แทนแล้ว —
+  // renderOwnerMilestoneItem_ ด้านล่าง) ไม่ลบ data.revisionInfo/work.revision_due_date/getResolvedFirstRoundStep_
+  // จากฐานข้อมูล/Data Resolver เลย (ยังคำนวณอยู่ใน buildPublicResultData_ เดิมทุกประการ) แค่เลิก render กล่องนี้
+  // ที่หน้านี้จุดเดียว — "หมายเหตุจากผู้รับผิดชอบ" (data.latestNote) ไม่เกี่ยวข้อง ไม่ถูกแตะ ยังแสดงตามเงื่อนไขเดิม
   var noteHtml = '';
-  if (work.current_status_public === 'need_revision' && data.revisionInfo) {
-    // 2026-10-28 รอบ 18 — เหมือน renderOwnerDashboardBody_ (OwnerAuth.gs) เป๊ะ ทำ parity กับ Owner Dashboard
-    // ตามหลักการเดิมของโปรเจกต์ (เช่นรอบ 59 C6 ที่ยืนยันว่า Public Search ต้องเห็นวันครบกำหนดแก้ไขเหมือน Owner
-    // Dashboard) — ดูคอมเมนต์เต็มที่ renderOwnerDashboardBody_
-    var revisionDurationHtml = '';
-    var resolvedForRevisionBox = getResolvedFirstRoundStep_(data.steps);
-    if (resolvedForRevisionBox && (resolvedForRevisionBox.key === 's7_2' || resolvedForRevisionBox.key === 's7_3')) {
-      // 2026-11-10 ตาม Requirement 6/11/2569 ข้อ 12 — ใช้ wording จาก OWNER_STATE_LABELS_ เดียวกับ renderOwnerDashboardBody_
-      // (Constants.gs, แหล่งเดียว ไม่ hardcode ซ้ำ) แทนข้อความ "เริ่มกระบวนการแก้ไข (X เดือน)" เดิม
-      var revisionWordingText = OWNER_STATE_LABELS_[resolvedForRevisionBox.key] || resolvedForRevisionBox.name;
-      var revisionDueText = formatDateDDMMYYYYBuddhist_(work.revision_due_date);
-      revisionDurationHtml = '<p><b>' + escapeHtml_(revisionWordingText) +
-        (revisionDueText ? ' ภายในวันที่ ' + escapeHtml_(revisionDueText) : '') + '</b></p>';
-    }
-    noteHtml = '' +
-      '<div class="revision-box">' +
-      '<p class="revision-title">รายการที่ต้องแก้ไข</p>' +
-      '<p>' + escapeHtml_(data.revisionInfo.reasons || '-') + '</p>' +
-      revisionDurationHtml +
-      (data.revisionInfo.due_date ? '<p>กรุณาส่งฉบับแก้ไขกลับภายใน <b>' + escapeHtml_(data.revisionInfo.due_date) + '</b></p>' : '') +
-      '</div>';
-  } else if (data.latestNote) {
+  if (data.latestNote) {
     noteHtml = '' +
       '<div class="pub-note-box"><div class="pub-note-title">หมายเหตุจากผู้รับผิดชอบ</div><p>' + escapeHtml_(data.latestNote) + '</p></div>';
   }
@@ -3595,13 +3579,17 @@ function renderOwnerMilestoneItem_(entry, hideDueDate) {
       done: '&#10003;', danger: '&#10007;', revision: '&#9888;', pending: '',
       pass: '&#10003;', revision2: '&#9888;', revision3: '&#9888;', fail: '&#10007;',
     };
+    // 2026-12-03 — requirement "UI UPDATE — Consolidate Revision Due Date into Owner Timeline" ข้อ 2/4: วันครบ
+    // กำหนด (เฉพาะ s7_2/s7_3 ที่มีจริง — buildOwnerRevisionTimeline_ เป็นผู้กำหนด entry.outcome.dueDateText เดิม
+    // ไม่คำนวณใหม่ที่นี่) ย้ายเข้ามาอยู่ในกรอบ/บรรทัดเดียวกับข้อความผลการพิจารณาเลย (เดิมเป็น <div> แยกบรรทัดข้างใต้
+    // พร้อมคำว่า "::" — ตัดออก เปลี่ยนเป็น "ภายในวันที่ dd/mm/yyyy" ต่อท้ายในสแปนเดียวกัน ตัวหนา 600 เฉพาะส่วนวันที่)
+    // ไม่มีวันที่จริง (dueDateText ว่าง) ไม่ต่อข้อความ "ภายในวันที่" เลยตามข้อ 3 "ห้ามแสดงคำว่า 'ภายในวันที่' เปล่า"
+    var dueDateSuffixHtml = (entry.outcome.dueDateText && !hideDueDate)
+      ? ' <b class="owner-result-outcome-duedate">ภายในวันที่ ' + escapeHtml_(entry.outcome.dueDateText) + '</b>'
+      : '';
     outcomeHtml = '<div class="owner-result-outcome owner-result-outcome-' + entry.outcome.tone + '">' +
-      '<span class="owner-result-outcome-icon">' + iconByTone[entry.outcome.tone] + '</span> ' + escapeHtml_(entry.outcome.text) + '</div>';
-    // 2026-10-21 ตามข้อแก้ไขผู้บริหาร — บรรทัด "ภายในวันที่ :: dd/mm/yyyy" ต่อท้าย (เฉพาะ s7_2/s7_3 ที่มีวัน
-    // ครบกำหนดแก้ไขจริงเท่านั้น — buildOwnerRevisionTimeline_ เป็นผู้กำหนด entry.outcome.dueDateText)
-    if (entry.outcome.dueDateText && !hideDueDate) {
-      outcomeHtml += '<div class="owner-result-outcome-duedate">ภายในวันที่ :: ' + escapeHtml_(entry.outcome.dueDateText) + '</div>';
-    }
+      '<span class="owner-result-outcome-icon">' + iconByTone[entry.outcome.tone] + '</span> ' + escapeHtml_(entry.outcome.text) +
+      dueDateSuffixHtml + '</div>';
   }
 
   var metaHtml = entry.skipped
@@ -6074,13 +6062,19 @@ var PUBLIC_CSS_ = '' +
   '.owner-result-outcome-revision{background:#fbecc0;border-color:var(--revision);color:#8a6300;}' +
   '.owner-result-outcome-danger{background:#f6d4d1;border-color:var(--danger);color:#9a2d24;}' +
   '.owner-result-outcome-pass{background:#d9f0e1;border-color:var(--done);color:#166534;}' +
-  '.owner-result-outcome-revision2{background:#fff6da;border-color:#e8c547;color:#8a6300;}' +
-  '.owner-result-outcome-revision3{background:#f7dfa0;border-color:var(--revision);color:#6b4a00;}' +
+  // 2026-12-03 — requirement "UI UPDATE — Consolidate Revision Due Date into Owner Timeline" ข้อ 4 Design
+  // Specification: สีเดียวกันทั้งแก้ไข 2/6 เดือน (เดิมคนละเฉดกัน) ตามที่ระบุเป๊ะ — คลาสนี้ใช้เฉพาะที่
+  // renderOwnerMilestoneItem_ (Timeline Step 3) เท่านั้นแล้วตอนนี้ (จุดอื่นเปลี่ยนไปใช้ .owner-status-banner ไปแล้ว
+  // ก่อนหน้านี้) จึงปลอดภัยที่จะปรับสีตรงนี้โดยไม่กระทบที่อื่น
+  '.owner-result-outcome-revision2{background:#fff8e1;border-color:#e5cc86;color:#946200;}' +
+  '.owner-result-outcome-revision3{background:#fff8e1;border-color:#e5cc86;color:#946200;}' +
   '.owner-result-outcome-fail{background:#f6d4d1;border-color:var(--danger);color:#9a2d24;}' +
   '.owner-result-outcome-icon{display:inline-block;}' +
   // 2026-10-21 ตามข้อแก้ไขผู้บริหาร — บรรทัด "ภายในวันที่ :: dd/mm/yyyy" รองจากบรรทัดผลการพิจารณา (เบากว่า
   // เล็กน้อย ไม่ชิง tone สีเดียวกับบรรทัดบน กันสับสนว่าเป็นอีก tone หนึ่ง)
-  '.owner-result-outcome-duedate{font-size:.9rem;font-weight:600;color:var(--text);margin-top:2px;}' +
+  // 2026-12-03 — ย้ายจาก <div> แยกบรรทัดเป็น <b> inline ในกรอบเดียวกับผลการพิจารณาแล้ว (renderOwnerMilestoneItem_)
+  // เหลือแค่ font-weight เน้นเฉพาะส่วนวันที่ตามที่ระบุ สี/ขนาดตัวอักษรให้สืบทอดจากกรอบ .owner-result-outcome-* เดิม
+  '.owner-result-outcome-duedate{font-weight:600;}' +
   // 2026-10-28 รอบ 17 — Badge ผลการพิจารณาของ Banner Owner (renderOwnerResultCard_, OwnerAuth.gs) เท่านั้น
   // (ไม่แตะ .owner-result-outcome เดิมของ Timeline Step 3) ขนาดกะทัดรัดแบบ pill ไม่เต็มความกว้าง ตามที่ผู้ใช้ขอ
   // ใช้ร่วมกับคลาสสี owner-result-outcome-* เดิม (background/border/color) — multi-class ไม่ใช่ sub-selector
