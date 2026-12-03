@@ -1973,11 +1973,28 @@ function renderStaffWorkflowGrid_(ss, work, history, stationsMap, data, user, ba
  * บันทึกสำเร็จแล้ว = read-only เหมือนขั้นตอนที่ 1 ทุกประการ (ro-value + ปุ่ม "แก้ไข" ซ่อน panel เดิม) เพราะ reuse
  * markup เดียวกับแถว "done" เดิมเป๊ะ ไม่ได้สร้างรูปแบบใหม่
  */
+// 2026-12-03 — requirement "WORKFLOW CONSOLIDATION — Single-row Main Steps 4-7" PART C1/C3/K3 (ผู้ใช้อนุมัติแล้ว):
+// s8_2/s8_3/s8_4 (เดิมขั้นตอนหลักที่ 4) และ s9_1/s9_2/s9_3 (เดิมขั้นตอนหลักที่ 6) เลิก track เป็น internal state
+// ที่ actionable แยกแล้ว (WorkflowTransitions ใหม่ s8_1_s8_5/s8_6_s9_4 ข้ามไปตรง — Constants.gs) จึงไม่ render เป็น
+// แถวในตารางเลยอีกต่อไป (ไม่ใช่การลบ StatusHistory/AuditLog เดิมที่อาจมีอยู่จริงของงานเก่า — ยังอยู่ในฐานข้อมูล
+// ครบ แค่ไม่โผล่เป็นแถวแยกตามที่ระบุ PART P "ห้ามนำขั้นตอนย่อยของข้อ 4-7 กลับมาแสดง" — ประวัติการแก้ไข (ถ้ามี) ของ
+// สถานีที่ถูกยุบ ถูกรวมเข้ากับไอคอนประวัติของสถานีที่เหลือในกลุ่มเดียวกันแทน ดู COLLAPSED_SUBSTEP_AUDIT_MERGE_ ด้านล่าง)
+var COLLAPSED_SUBSTEP_KEYS_ = { s8_2: true, s8_3: true, s8_4: true, s9_1: true, s9_2: true, s9_3: true };
+var COLLAPSED_SUBSTEP_AUDIT_MERGE_ = { s8_1: ['s8_2', 's8_3', 's8_4'], s8_6: ['s9_1', 's9_2', 's9_3'] };
+
 function buildStep89StationRows_(work, model, user) {
   var rows = [];
   [8, 9].forEach(function (n) {
+    // 2026-12-03 — Safety net (DEFINITION OF DONE ข้อ 9 "ไม่มีงานค้างอยู่ใน Hidden State"): ถ้างานไหนยังค้างอยู่
+    // จริงที่สถานีที่ถูกยุบ (s8_2/8_3/8_4/s9_1/9_2/9_3 — เช่น Code นี้ Deploy ไปแล้วแต่ migrateConsolidateWorkflowSteps4And6()
+    // ยังไม่ถูกรัน) ให้ "ยังแสดงแถวนั้นต่อไป" (ไม่ซ่อนจนกลายเป็น Hidden State ที่ทำต่อไม่ได้) เฉพาะตอนเป็น
+    // current_station_key ของงานนั้นจริงเท่านั้น — เคสอื่น (done/pending ของสถานีที่ถูกยุบ) ยังซ่อนตามปกติ
     var stations = model.allStations
-      .filter(function (s) { return parentStepOrder_(s.station_order) === String(n); })
+      .filter(function (s) {
+        if (parentStepOrder_(s.station_order) !== String(n)) return false;
+        if (!COLLAPSED_SUBSTEP_KEYS_[s.station_key]) return true;
+        return s.station_key === model.currentKey;
+      })
       .sort(function (a, b) { return parseFloat(a.station_order) - parseFloat(b.station_order); });
 
     stations.forEach(function (s) {
@@ -2040,7 +2057,13 @@ function buildStep89StationRows_(work, model, user) {
         bookNoCellHtml = '<input type="text" class="input swfg-input" value="" disabled placeholder="เลขหนังสือ">';
       }
 
-      var auditList = model.auditByStation[s.station_key] || [];
+      // 2026-12-03 — รวม AuditLog ของสถานีที่ถูกยุบไม่ให้แสดงแถวแยกแล้ว (s8_2/8_3/8_4 -> s8_1,
+      // s9_1/9_2/9_3 -> s8_6) เข้าไอคอนประวัติของสถานีที่เหลือในกลุ่มเดียวกัน ตาม PART I3 "ให้ยังสามารถตรวจสอบ
+      // ผ่านประวัติได้ตามสิทธิ์" — ไม่ fabricate ข้อมูลใหม่ แค่รวม array ของจริงที่มีอยู่แล้วเข้าด้วยกัน
+      var auditList = (model.auditByStation[s.station_key] || []).slice();
+      (COLLAPSED_SUBSTEP_AUDIT_MERGE_[s.station_key] || []).forEach(function (mergedKey) {
+        auditList = auditList.concat(model.auditByStation[mergedKey] || []);
+      });
       var historyCellHtml = auditList.length > 0 ? ('มี ' + auditList.length + ' รายการ') : 'ไม่มี';
       var detailBtnHtml = '';
       var inspectRowHtml = '';
@@ -2903,6 +2926,38 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     var badgeTone = bucketState === 'skipped' ? 'skip' : (outcomeToneFound || bucketState);
     var groupId = 'wfg-' + bucket.order;
     var hasSubRows = bucket.subRows.length > 0;
+
+    // 2026-12-03 — requirement "WORKFLOW CONSOLIDATION — Single-row Main Steps 4-7" PART A2/B2: ขั้นตอนหลักที่
+    // 4-7 (Owner bucket order 4-7 — ส่งแก้ไขให้หน่วยงาน/หน่วยงานส่งกลับ/ส่งกรรมการพิจารณา/ผลพิจารณาครั้งที่ 2)
+    // เหลือแถวเดียวเสมอ ไม่มี Chevron/ไม่มีแถวย่อยซ่อนอีกต่อไป (ต่างจาก bucket 1/2/3/8 ที่ "คงการทำงานเดิมทั้งหมด"
+    // ตามที่ระบุ — ไม่แตะโค้ด branch เดิมด้านล่างเลย) แถวเดียวที่เหลือของแต่ละ bucket นี้มาจาก subRows[0] ตรงๆ
+    // (buildStep89StationRows_ กรอง s8_2/s8_3/s8_4/s9_1/s9_2/s9_3 ออกไปแล้ว เหลือ s8_1/s8_5/s8_6/s9_4 อย่างละ
+    // 1 แถวต่อ bucket พอดี — ดูคอมเมนต์ที่ฟังก์ชันนั้น) ไม่ใช่การลบข้อมูล/ซ่อนสิทธิ์เข้าถึงประวัติ (PART I3 — ประวัติ
+    // ของ s8_2-s9_3 เดิมยังเปิดดูได้ผ่านไอคอนประวัติของ s8_1/s8_6 ที่รวม auditByStation ของสถานีที่ถูกยุบไว้ด้วย)
+    var isSingleRowMainStep = bucket.order >= 4 && bucket.order <= 7;
+    if (isSingleRowMainStep) {
+      // ปกติ bucket นี้มี subRows แค่ 1 แถวเสมอ (buildStep89StationRows_ กรองสถานีที่ถูกยุบออกไปแล้ว) ยกเว้นช่วง
+      // Safety Net (งานยังค้างอยู่สถานีที่ถูกยุบจริง ก่อนรัน migration) ซึ่งจะมี 2 แถว — เลือกแถวที่ 'current' จริง
+      // ก่อนเสมอ (คือแถวที่ actionable จริง) ไม่ใช่ subRows[0] เฉยๆ กันไปโชว์แถว done แทนแถวที่ต้องทำต่อ
+      var onlyCandidates = (!bucketSkipped && bucket.subRows.length) ? bucket.subRows : [];
+      var only = onlyCandidates.filter(function (sr) { return sr.state === 'current'; })[0] ||
+        onlyCandidates[onlyCandidates.length - 1] || null;
+      var oResult = only ? only.resultCellHtml : '-';
+      var oDate = only ? only.dateInputHtml : '<input type="date" class="input swfg-input" value="" disabled>';
+      var oBookNo = only ? only.bookNoCellHtml : '<input type="text" class="input swfg-input" value="" disabled>';
+      var oIcons = only ? ((only.editBtnHtml || '') + (only.detailBtnHtml || '')) : '';
+      rowsHtml += '<tr class="swft-row swft-group-row swft-row-' + bucketState + '" data-step="' + bucket.order + '">' +
+        '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + badgeTone + '">' + bucket.order + '</span></td>' +
+        '<td class="swft-col-step"><div class="swft-step-cell"><span class="swft-step-icon">' + staffStepIcon_(bucket.label) + '</span>' +
+        '<strong class="swft-step-name">' + escapeHtml_(bucket.label) + '</strong></div></td>' +
+        '<td class="swft-col-result">' + oResult + '</td>' +
+        '<td class="swft-col-date">' + oDate + '</td>' +
+        '<td class="swft-col-bookno">' + oBookNo + '</td>' +
+        '<td class="swft-col-detail"><div class="swft-action-icons">' + oIcons + '</div></td>' +
+        '</tr>' +
+        (only && only.inspectRowHtml ? only.inspectRowHtml : '');
+      return; // ข้าม branch เดิม (chevron+subrow) ของ bucket นี้ไปเลย
+    }
 
     // 2026-12-02 — requirement "Compact Workflow Row Layout" ข้อ 2/8: พื้นหลังแถวหลัก #f0f5f3 (เฉพาะ
     // pending/done — current/skipped ยังใช้สี .swft-row-current/.swft-row-skipped เดิมตามลำดับ ไม่ทับกัน เพราะ

@@ -170,8 +170,11 @@ function migrateToWorkflowStates() {
   if (transSheet.getLastRow() <= 1) {
     WORKFLOW_TRANSITIONS_SEED.forEach(function (t) {
       appendRowByHeader_(transSheet, SHEET_HEADERS[SHEET.WORKFLOW_TRANSITIONS], {
+        // 2026-12-03 — requirement "WORKFLOW CONSOLIDATION": รองรับ t.active=false ของ seed entry ที่ถูกยุบ
+        // (s8_1_s8_2..ฯลฯ) ตอน seed ชีตใหม่/ว่างเปล่า — entry เดิมที่ไม่มี field นี้เลยยัง default เป็น true
+        // เหมือนเดิมทุกประการ (t.active !== false เป็น true เสมอเมื่อ t.active เป็น undefined)
         transition_id: t.id, from_state: t.from, to_state: t.to, button_label: t.label,
-        requires_note: t.note, result_value: t.result, active: true,
+        requires_note: t.note, result_value: t.result, active: t.active !== false,
       });
     });
   } else {
@@ -180,6 +183,90 @@ function migrateToWorkflowStates() {
 
   Logger.log('ตั้งค่า Workflow แบบ 24-state เรียบร้อย (' + WORKFLOW_STATES_SEED.length + ' state, ' +
     WORKFLOW_TRANSITIONS_SEED.length + ' เส้นทาง) — ตรวจสอบผลที่หน้า Admin > จัดการ Workflow');
+}
+
+/**
+ * 2026-12-03 — requirement "WORKFLOW CONSOLIDATION — Single-row Main Steps 4-7" PART K3 (ผู้ใช้อนุมัติแล้วผ่าน
+ * AskUserQuestion: "เปลี่ยน Transition จริง (s8_1→s8_5 ตรง)" / "เปลี่ยน Transition จริง (s8_6→s9_4 ตรง)" /
+ * "ประกาศว่าเสร็จแล้วทันที (ระบบกันประสานแทน)" สำหรับงานที่ค้างอยู่ internal state เดิม) — แก้ Live Sheet จริง
+ * (ไม่ใช่แค่ seed ที่ Constants.gs ซึ่งมีผลกับชีตใหม่ว่างเปล่าเท่านั้น) รันด้วยตนเองจาก Apps Script Editor ครั้งเดียว
+ * ปลอดภัยรันซ้ำได้ (idempotent ทุกขั้นตอน):
+ *
+ * 1) เพิ่ม transition ใหม่ s8_1_s8_5/s8_6_s9_4 เข้าชีต WorkflowTransitions จริง (ข้ามถ้ามีอยู่แล้ว)
+ * 2) ปิด active ของ transition เดิม 8 เส้นทางที่ถูกยุบ (s8_1_s8_2..s8_4_s8_5, s8_6_s9_1..s9_3_s9_4) — ไม่ลบแถวทิ้ง
+ *    (เผื่อ Admin > จัดการ Workflow อ้างถึง/งานเก่าตรวจสอบย้อนหลัง — ตามธรรมเนียมโปรเจกต์ "ไม่ลบ แค่เลิกใช้")
+ * 3) งานที่ current_station_key ค้างอยู่ใน internal state เดิมที่ถูกยุบ (s8_2/s8_3/s8_4 -> เลื่อนไป s8_5,
+ *    s9_1/s9_2/s9_3 -> เลื่อนไป s9_4) — เขียน StatusHistory ใหม่บอกตรงๆ ว่าเป็นการปรับโครงสร้าง Workflow ตาม
+ *    นโยบายใหม่ (ไม่ใช่เหตุการณ์จริงของหน่วยงานที่เกิดขึ้นเอง — ข้อ K4 "ห้ามสร้างเหตุการณ์ย้อนหลังปลอม" ป้องกันด้วย
+ *    การบอกความจริงตรงๆ ใน note ว่านี่คือการย้ายโดยระบบ ไม่ใช่แสร้งว่าหน่วยงานทำสิ่งที่ไม่ได้ทำจริง)
+ */
+function migrateConsolidateWorkflowSteps4And6() {
+  var ss = getSpreadsheet_();
+  var transSheet = ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS);
+  var transitions = readSheetAsObjects_(transSheet);
+  var byId = {};
+  transitions.forEach(function (t) { byId[t.transition_id] = t; });
+
+  // label ต้องตรงกับ WORKFLOW_TRANSITIONS_SEED (Constants.gs) เป๊ะ — อธิบายเหตุการณ์ที่ทำให้มาถึงปลายทาง ไม่ใช่
+  // เหตุการณ์ของสถานีต้นทาง (ดูคอมเมนต์เต็มที่ Constants.gs)
+  var newOnes = [
+    { id: 's8_1_s8_5', from: 's8_1', to: 's8_5', label: 'ส่งเอกสารแก้ไขกลับ สนง เขต แล้ว' },
+    { id: 's8_6_s9_4', from: 's8_6', to: 's9_4', label: 'สรุปผลแล้ว → แจ้ง สนง เขต (รอบ 2)' },
+  ];
+  var added = [];
+  newOnes.forEach(function (t) {
+    if (byId[t.id]) return;
+    appendRowByHeader_(transSheet, SHEET_HEADERS[SHEET.WORKFLOW_TRANSITIONS], {
+      transition_id: t.id, from_state: t.from, to_state: t.to, button_label: t.label,
+      requires_note: false, result_value: '', active: true,
+    });
+    added.push(t.id);
+  });
+
+  var toDeactivate = ['s8_1_s8_2', 's8_2_s8_3', 's8_3_s8_4', 's8_4_s8_5',
+    's8_6_s9_1', 's9_1_s9_2', 's9_2_s9_3', 's9_3_s9_4'];
+  var deactivated = [];
+  toDeactivate.forEach(function (id) {
+    if (!byId[id] || byId[id].active === false) return;
+    updateSheetRowByKey_(transSheet, 'transition_id', id, { active: false });
+    deactivated.push(id);
+  });
+
+  var stationsMap = getStationsMap_(ss);
+  var works = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS));
+  var jumpMap = { s8_2: 's8_5', s8_3: 's8_5', s8_4: 's8_5', s9_1: 's9_4', s9_2: 's9_4', s9_3: 's9_4' };
+  var historySheet = ss.getSheetByName(SHEET.STATUS_HISTORY);
+  var migrated = [];
+  works.forEach(function (w) {
+    var targetKey = jumpMap[w.current_station_key];
+    if (!targetKey) return;
+    var targetState = stationsMap[targetKey];
+    if (!targetState) return;
+    var oldStationKey = w.current_station_key;
+    var newOwnerOrg = resolveResponsibleOrg_(targetState, w);
+    var nowTs = now_();
+    updateWorkRow_(ss, w.work_id, {
+      current_station_key: targetState.station_key, current_status_public: targetState.public_status,
+      handoff_pending: false, current_owner_org: newOwnerOrg,
+      current_handler_name: 'ระบบ (ปรับโครงสร้าง Workflow)', next_step_text: targetState.public_hint || '',
+    });
+    appendRowByHeader_(historySheet, SHEET_HEADERS[SHEET.STATUS_HISTORY], {
+      history_id: Utilities.getUuid(), work_id: w.work_id, tracking_no: w.tracking_no,
+      action: 'workflow_consolidation_migration', from_station: oldStationKey, to_station: targetState.station_key,
+      from_org: w.current_owner_org, to_org: newOwnerOrg,
+      action_by: 'system_migration', action_by_org: '', action_date: nowTs,
+      note: 'ปรับโครงสร้าง Workflow ตามนโยบายใหม่ (รวมขั้นตอนย่อยเดิมเป็นขั้นตอนเดียว) — ไม่ใช่เหตุการณ์จริงที่หน่วยงาน' +
+        'ดำเนินการเอง ย้ายจาก ' + oldStationKey + ' ไปยัง ' + targetState.station_key + ' โดยระบบตามที่ได้รับอนุมัติ',
+      revision_reasons: '', revision_due_date: '', attachment_url: '', created_at: nowTs, book_no: '',
+    });
+    migrated.push(w.tracking_no + ' (' + w.work_id + '): ' + oldStationKey + ' -> ' + targetState.station_key);
+  });
+
+  Logger.log('เพิ่ม transition ใหม่: ' + (added.length ? added.join(', ') : '(ไม่มี — มีอยู่แล้ว)'));
+  Logger.log('ปิด active transition เดิม: ' + (deactivated.length ? deactivated.join(', ') : '(ไม่มี — ปิดอยู่แล้ว)'));
+  Logger.log('ย้ายงานที่ค้างอยู่ internal state เดิม ' + migrated.length + ' รายการ:');
+  migrated.forEach(function (m) { Logger.log('  ' + m); });
+  Logger.log('=== เสร็จสิ้น migrateConsolidateWorkflowSteps4And6() ===');
 }
 
 /**
