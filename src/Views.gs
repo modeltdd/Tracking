@@ -2934,7 +2934,10 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // (buildStep89StationRows_ กรอง s8_2/s8_3/s8_4/s9_1/s9_2/s9_3 ออกไปแล้ว เหลือ s8_1/s8_5/s8_6/s9_4 อย่างละ
     // 1 แถวต่อ bucket พอดี — ดูคอมเมนต์ที่ฟังก์ชันนั้น) ไม่ใช่การลบข้อมูล/ซ่อนสิทธิ์เข้าถึงประวัติ (PART I3 — ประวัติ
     // ของ s8_2-s9_3 เดิมยังเปิดดูได้ผ่านไอคอนประวัติของ s8_1/s8_6 ที่รวม auditByStation ของสถานีที่ถูกยุบไว้ด้วย)
-    var isSingleRowMainStep = bucket.order >= 4 && bucket.order <= 7;
+    // 2026-12-03 — ผู้ใช้ขอเพิ่ม bucket 8 (s10 "แจ้งผลให้หน่วยงานต้นสังกัด") เข้ากลุ่ม Single-row ด้วย (เดิมสเปค
+    // "WORKFLOW CONSOLIDATION" ระบุให้คงรูปแบบเดิมไว้ แต่ผู้ใช้สั่งเพิ่มเติมให้ไม่มี Chevron/ไม่ขยายเหมือนกัน) —
+    // bucket 8 มีสถานีเดียว (s10) อยู่แล้วเป๊ะ ใช้ branch เดียวกันได้ตรงๆ ไม่ต้องเขียนเงื่อนไขใหม่
+    var isSingleRowMainStep = bucket.order >= 4 && bucket.order <= 8;
     if (isSingleRowMainStep) {
       // ปกติ bucket นี้มี subRows แค่ 1 แถวเสมอ (buildStep89StationRows_ กรองสถานีที่ถูกยุบออกไปแล้ว) ยกเว้นช่วง
       // Safety Net (งานยังค้างอยู่สถานีที่ถูกยุบจริง ก่อนรัน migration) ซึ่งจะมี 2 แถว — เลือกแถวที่ 'current' จริง
