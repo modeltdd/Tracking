@@ -3579,17 +3579,16 @@ function renderOwnerMilestoneItem_(entry, hideDueDate) {
       done: '&#10003;', danger: '&#10007;', revision: '&#9888;', pending: '',
       pass: '&#10003;', revision2: '&#9888;', revision3: '&#9888;', fail: '&#10007;',
     };
-    // 2026-12-03 — requirement "UI UPDATE — Consolidate Revision Due Date into Owner Timeline" ข้อ 2/4: วันครบ
-    // กำหนด (เฉพาะ s7_2/s7_3 ที่มีจริง — buildOwnerRevisionTimeline_ เป็นผู้กำหนด entry.outcome.dueDateText เดิม
-    // ไม่คำนวณใหม่ที่นี่) ย้ายเข้ามาอยู่ในกรอบ/บรรทัดเดียวกับข้อความผลการพิจารณาเลย (เดิมเป็น <div> แยกบรรทัดข้างใต้
-    // พร้อมคำว่า "::" — ตัดออก เปลี่ยนเป็น "ภายในวันที่ dd/mm/yyyy" ต่อท้ายในสแปนเดียวกัน ตัวหนา 600 เฉพาะส่วนวันที่)
-    // ไม่มีวันที่จริง (dueDateText ว่าง) ไม่ต่อข้อความ "ภายในวันที่" เลยตามข้อ 3 "ห้ามแสดงคำว่า 'ภายในวันที่' เปล่า"
-    var dueDateSuffixHtml = (entry.outcome.dueDateText && !hideDueDate)
-      ? ' <b class="owner-result-outcome-duedate">ภายในวันที่ ' + escapeHtml_(entry.outcome.dueDateText) + '</b>'
-      : '';
+    // 2026-12-03 — requirement "UI FIX — Remove Revision Due Date from Owner Timeline" ข้อ 1/2/3: ตัดส่วนต่อท้าย
+    // "ภายในวันที่ dd/mm/yyyy" ออกทั้งหมด (requirement ก่อนหน้านี้เองที่เพิ่มมันมา — ยกเลิก) เหลือแค่ไอคอน+
+    // entry.outcome.text ล้วนๆ ซึ่งสำหรับ s7_2/s7_3 ก็คือ "ให้ปรับปรุงแก้ไขภายใน 2/6 เดือน" ตรงตามที่ข้อ 2/3 ต้องการ
+    // อยู่แล้ว (ข้อความนี้นิยามอยู่ใน OWNER_RESULT_OUTCOME_ ที่ PublicTrack.gs ไม่ต้องแก้) ข้อ 4 กรอบ (.owner-result-
+    // outcome เป็น display:inline-block) หดพอดีข้อความเองอัตโนมัติอยู่แล้วตามการลบความยาวข้อความ ไม่ต้องแก้ CSS
+    // ข้อ 8 — entry.outcome.dueDateText ยังคำนวณอยู่เดิมที่ buildOwnerRevisionTimeline_ (PublicTrack.gs) ไม่แตะ
+    // ข้อมูล revision_due_date ในฐานข้อมูลเลย แค่เลิกใช้ค่านี้ตรงจุด render นี้จุดเดียว
     outcomeHtml = '<div class="owner-result-outcome owner-result-outcome-' + entry.outcome.tone + '">' +
       '<span class="owner-result-outcome-icon">' + iconByTone[entry.outcome.tone] + '</span> ' + escapeHtml_(entry.outcome.text) +
-      dueDateSuffixHtml + '</div>';
+      '</div>';
   }
 
   var metaHtml = entry.skipped
