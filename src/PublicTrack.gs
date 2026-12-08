@@ -670,14 +670,16 @@ function buildOwnerRevisionTimeline_(steps, stationsMap, work) {
       }
     }
 
-    // ผลการพิจารณาครั้งที่ 2 (ขั้นตอนที่ 7) — ไม่มี state ย่อยของตัวเองแบบ 7.1-7.4 (s9_4 ไปตรง s10 ทั้ง
-    // ผ่าน/ไม่ผ่าน) ใช้ work.evaluation_result จริงที่ถูกเขียนตอน transition s9_4->s10 เท่านั้น (ปลอดภัย ไม่
-    // ชนกับผลรอบ 1 เพราะรอบ 1 ของเส้นทางนี้เขียนค่าเป็น "แก้ไข 2 เดือน"/"แก้ไข 6 เดือน" เสมอ ไม่ใช่ "ผ่าน"/
-    // "ไม่ผ่าน" ตรงตัว — ค่าจะกลายเป็น "ผ่าน"/"ไม่ผ่าน" ตรงตัวก็ตอนรอบ 2 เขียนทับแล้วเท่านั้น)
-    if (r.order === 7 && currentOrderNum >= 9.4 && (work.evaluation_result === 'ผ่าน' || work.evaluation_result === 'ไม่ผ่าน')) {
-      var pass2 = work.evaluation_result === 'ผ่าน';
+    // 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation"
+    // ข้อ 3/7/11: ผลการพิจารณาครั้งที่ 2 (ขั้นตอนที่ 7) ไม่มี state ย่อยของตัวเองแบบ 7.1-7.4 (s9_4 ไปตรง s10 ทั้ง
+    // ผ่าน/ไม่ผ่าน) เดิมอ่าน work.evaluation_result ตรงๆ (ชนกับผลรอบแรกจริงตามที่ตรวจพบ — ดู Actions.gs) เปลี่ยน
+    // มาอ่าน work.evaluation_result_round2 (คอลัมน์ใหม่ แยกจากผลรอบแรกเด็ดขาดแล้ว) ข้อความตรงตาม Design
+    // Specification ข้อ 11 เป๊ะ (เพิ่มคำว่า "จากคณะกรรมการ" ที่ขาดไปในฝั่งไม่ผ่านของเดิม)
+    if (r.order === 7 && currentOrderNum >= 9.4 &&
+      (work.evaluation_result_round2 === 'ผ่าน' || work.evaluation_result_round2 === 'ไม่ผ่าน')) {
+      var pass2 = work.evaluation_result_round2 === 'ผ่าน';
       entry.outcome = {
-        text: pass2 ? 'ผ่านการประเมินจากคณะกรรมการ (รอบที่ 2)' : 'ไม่ผ่านการประเมิน (รอบที่ 2)',
+        text: pass2 ? 'ผ่านการประเมินจากคณะกรรมการ (รอบที่ 2)' : 'ไม่ผ่านการประเมินจากคณะกรรมการ (รอบที่ 2)',
         tone: pass2 ? 'done' : 'danger',
       };
     }

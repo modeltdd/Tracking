@@ -678,6 +678,89 @@ function migrateDisableSecondRoundFailOption() {
   }
 }
 
+/**
+ * 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation" ข้อ 4:
+ * ผู้ใช้ขอกลับคำตัดสินใจ 2026-11-26 (migrateDisableSecondRoundFailOption() ด้านบน) อย่างชัดเจน — s9_4 ต้องมี 2
+ * ตัวเลือกผ่าน/ไม่ผ่านอีกครั้ง เปิด s9_4_s10_fail กลับมา (active=true) ไม่ลบ/ไม่แก้ transition อื่นเลย งานเก่าที่
+ * เคยบันทึก "ผ่าน (รอบ 2)" ไปแล้วตอนมีแค่ทางเดียว ไม่ถูกแก้ย้อนหลัง (ประวัติ/ผลเดิมยังอยู่ครบ) ก่อนรันฟังก์ชันนี้ ต้อง
+ * รัน migrateAddWorksColumns_() ก่อน 1 ครั้ง (เพิ่มคอลัมน์ evaluation_result_round2 ให้ชีต Works จริง — ดู
+ * Constants.gs) ไม่งั้น performStateTransition_ รุ่นใหม่ (Actions.gs) จะเขียนคอลัมน์นี้ไม่ได้
+ */
+function migrateEnableSecondRoundFailOption() {
+  var ss = getSpreadsheet_();
+  var sheet = ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS);
+  var headers = SHEET_HEADERS[SHEET.WORKFLOW_TRANSITIONS];
+  var idCol = headers.indexOf('transition_id') + 1;
+  var activeCol = headers.indexOf('active') + 1;
+  var lastRow = sheet.getLastRow();
+  var ids = sheet.getRange(2, idCol, lastRow - 1, 1).getValues();
+
+  var targets = { s9_4_s10_fail: true };
+  var changed = [];
+  for (var i = 0; i < ids.length; i++) {
+    var tid = String(ids[i][0]);
+    if (!targets.hasOwnProperty(tid)) continue;
+    var rowNum = i + 2;
+    var oldVal = sheet.getRange(rowNum, activeCol).getValue();
+    sheet.getRange(rowNum, activeCol).setValue(targets[tid]);
+    changed.push(tid + ': ' + oldVal + ' -> ' + targets[tid]);
+  }
+  Logger.log('=== เปลี่ยน active ของ transition ===\n' + changed.join('\n'));
+  Logger.log('=== s9_4 กลับมามี 2 ตัวเลือก (ผ่าน/ไม่ผ่าน) แล้ว — ต้องรัน migrateAddWorksColumns_() มาก่อนหน้านี้แล้ว ===');
+}
+
+/**
+ * 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation" ข้อ 13:
+ * ตรวจสอบย้อนหลังว่ามีงานจริงกี่รายการที่ evaluation_result (ผลรอบแรก) ถูกผลรอบ 2 เขียนทับไปแล้วจริง (ก่อนแก้
+ * performStateTransition_ ให้แยกคอลัมน์ — ดู Actions.gs) READ-ONLY ล้วนๆ (Logger.log อย่างเดียว ไม่มี setValue ที่
+ * ไหนเลย) หางานที่เข้าเงื่อนไขทั้งหมดต่อไปนี้จริง:
+ *   1) StatusHistory มีแถว transition from_station='s7' ไป to_station='s7_2'/'s7_3' (เคยมีผลรอบแรกเป็น "ต้องแก้ไข"
+ *      จริง — ไม่ใช่ "ผ่าน"/"ไม่ผ่าน" ตรงตัวจาก s7_1/s7_4 ซึ่งไม่เข้า loop รอบ 2 เลย ไม่เสี่ยงชนกัน)
+ *   2) StatusHistory มีแถว transition from_station='s9_4' จริง (ผ่านรอบ 2 มาแล้วจริง)
+ *   3) work.evaluation_result ปัจจุบัน (คอลัมน์เดิม) เป็น "ผ่าน"/"ไม่ผ่าน" ตรงตัว (ยืนยันว่าถูกรอบ 2 เขียนทับไปแล้ว
+ *      จริง ไม่ใช่ "แก้ไข 2/6 เดือน" ของรอบแรกที่ควรจะเป็น)
+ * แสดงค่าที่ "ควรจะเป็น" ของผลรอบแรกจากแถว StatusHistory ข้อ 1 (to_station) ให้ดูเทียบด้วย เผื่อต้องตัดสินใจ
+ * backfill ภายหลัง (ฟังก์ชันนี้ไม่ backfill เอง ตามที่ระบุ "ห้ามแก้ไขข้อมูล Production ย้อนหลังโดยไม่ได้รับอนุมัติ")
+ */
+function diagnoseEvaluationResultRound2Overwrite() {
+  var ss = getSpreadsheet_();
+  var works = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS));
+  var history = readSheetAsObjects_(ss.getSheetByName(SHEET.STATUS_HISTORY));
+
+  var affected = [];
+  works.forEach(function (w) {
+    var round1Revision = history.filter(function (h) {
+      return h.action === 'transition' && h.from_station === 's7' && (h.to_station === 's7_2' || h.to_station === 's7_3') &&
+        h.work_id === w.work_id;
+    }).sort(function (a, b) { return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); })[0];
+    if (!round1Revision) return;
+
+    var round2 = history.filter(function (h) {
+      return h.action === 'transition' && h.from_station === 's9_4' && h.work_id === w.work_id;
+    }).sort(function (a, b) { return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); })[0];
+    if (!round2) return;
+
+    if (w.evaluation_result !== 'ผ่าน' && w.evaluation_result !== 'ไม่ผ่าน') return;
+
+    affected.push({
+      work_id: w.work_id, tracking_no: w.tracking_no,
+      evaluation_result_now: w.evaluation_result, round1_to_station: round1Revision.to_station,
+      round1_book_no: round1Revision.book_no, round1_action_date: round1Revision.action_date,
+      round2_action_date: round2.action_date,
+    });
+  });
+
+  Logger.log('ตรวจทั้งหมด ' + works.length + ' งาน — พบ evaluation_result ถูกผลรอบ 2 เขียนทับผลรอบแรกจริง ' + affected.length + ' รายการ');
+  affected.forEach(function (a) {
+    Logger.log('work_id=' + a.work_id + ' | tracking_no=' + a.tracking_no +
+      ' | evaluation_result ปัจจุบัน (ถูกทับแล้ว)="' + a.evaluation_result_now + '"' +
+      ' | ผลรอบแรกที่ควรจะเป็นจริง (จาก StatusHistory)="' + a.round1_to_station + '"' +
+      ' | เลขหนังสือรอบแรก="' + a.round1_book_no + '" | วันที่รอบแรก=' + a.round1_action_date +
+      ' | วันที่รอบ 2=' + a.round2_action_date);
+  });
+  Logger.log('=== จบรายการ (' + affected.length + ' รายการ) — ไม่มีการแก้ไขข้อมูลใดๆ จากฟังก์ชันนี้ ===');
+}
+
 /** สร้าง+seed ชีต Master Data ใหม่ — ข้ามการ seed ถ้าชีตมีข้อมูลอยู่แล้ว (MasterMedicalDomains/Specialties
  *  เก็บไว้เป็นหลักฐานเดิม ไม่ลบ แต่เลิก seed/อ้างอิงต่อแล้ว 2026-09-15 รอบ 3 — ดูเหตุผลที่ Constants.gs) */
 function migrateAddMasterDataSheets_() {

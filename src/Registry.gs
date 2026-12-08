@@ -134,7 +134,11 @@ function filterRegistryWorks_(works, rp, overdueIds) {
     if (rp.state && w.current_station_key !== rp.state) return false;
     if (rp.resp && w.current_owner_org !== rp.resp) return false;
     if (rp.org && w.org_from !== rp.org) return false;
-    if (rp.result && w.evaluation_result !== rp.result) return false;
+    // 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation" ข้อ
+    // 3/7: evaluation_result เดิมคงค่าผลรอบแรกตลอดไปแล้ว (ไม่ถูกรอบ 2 เขียนทับอีก — ดู Actions.gs) ตัวกรองนี้
+    // ควรเทียบ "ผลล่าสุดจริง" = evaluation_result_round2 ถ้ามีค่า (ผ่าน loop แก้ไขมาครบแล้ว) ไม่งั้น fallback เป็น
+    // evaluation_result เดิม (เหมือนที่แก้ไว้ที่ Dashboard.gs จุดเดียวกัน)
+    if (rp.result && (w.evaluation_result_round2 || w.evaluation_result) !== rp.result) return false;
     if (rp.position && w.position !== rp.position) return false;
     if (rp.specialty && w.specialty !== rp.specialty) return false;
     if (rp.province && w.province !== rp.province) return false;

@@ -107,6 +107,16 @@ SHEET_HEADERS[SHEET.WORKS] = [
   // performStateTransition_, Actions.gs) งานเก่า/ยังไม่เคยผ่านขั้นนี้จะมีค่าว่าง เก็บเป็น Date จริง (ไม่ใช่
   // string dd/mm/yyyy — รูปแบบเดียวกับ forwarding_book_date/admin_received_date ด้านบน)
   'revision_due_date',
+  // เพิ่ม 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation"
+  // ข้อ 3/7/14: Root Cause ที่ตรวจพบจริง — evaluation_result เดิมถูกเขียนทับได้ 2 ครั้ง (performStateTransition_,
+  // Actions.gs: s7_s7_1..s7_4 รอบแรก แล้ว s9_4_s10_pass/fail รอบ 2 เขียนทับซ้ำ เพราะใช้ transition.result_value ->
+  // updates.evaluation_result คอลัมน์เดียวกันทั้งคู่) ฟิลด์ใหม่นี้แยกเก็บผลรอบ 2 ("ผ่าน"/"ไม่ผ่าน") โดยเฉพาะ
+  // ไม่แตะ evaluation_result เดิมอีกต่อไปสำหรับ s9_4_s10_pass/fail (ดู Actions.gs) evaluation_result เดิมคงค่า
+  // ผลรอบแรกไว้ตลอดไปนับจากนี้ งานเก่าก่อน migration นี้ (ที่ evaluation_result ถูกรอบ 2 เขียนทับไปแล้วจริง) ยังมี
+  // ค่าว่างในฟิลด์นี้จนกว่าจะตรวจสอบ/backfill ตามที่ได้รับอนุมัติ (ดู diagnoseEvaluationResultRound2Overwrite()
+  // ใน Setup.gs — ยังไม่ backfill ข้อมูลเก่าจนกว่าจะเห็นผลตรวจสอบก่อน) งานเก่าก่อน migration นี้ต้องรัน
+  // migrateAddWorksColumns_() (Setup.gs เดิม idempotent) เพิ่มคอลัมน์นี้ในชีตจริงก่อนใช้
+  'evaluation_result_round2',
 ];
 SHEET_HEADERS[SHEET.STATUS_HISTORY] = [
   'history_id', 'work_id', 'tracking_no', 'action', 'from_station', 'to_station', 'from_org', 'to_org',

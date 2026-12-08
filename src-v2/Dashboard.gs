@@ -150,10 +150,16 @@ function computeResponsibleDashboardMetrics_(ss, org, month, year) {
   var stationCounts = {};
 
   monthWorks.forEach(function (w) {
-    if (w.evaluation_result === 'ผ่าน') {
+    // 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation" ข้อ
+    // 3/7: evaluation_result เดิมคงค่าผลรอบแรกตลอดไปแล้ว (ไม่ถูกรอบ 2 เขียนทับอีก — ดู Actions.gs) งานที่ผ่านทาง
+    // แก้ไข (รอบแรก="แก้ไข X เดือน") แล้วจบรอบ 2 เป็นผ่าน/ไม่ผ่าน จะไม่นับเข้าการ์ดนี้ถ้าดูแค่ evaluation_result
+    // เดิม จึงต้องดู "ผลสุดท้ายจริง" = evaluation_result_round2 ถ้ามีค่า (ผ่าน loop แก้ไขมาครบแล้ว) ไม่งั้น fallback
+    // เป็น evaluation_result เดิม (เส้นทางผ่าน/ไม่ผ่านตรง ไม่มีรอบ 2 เลย)
+    var finalResult = w.evaluation_result_round2 || w.evaluation_result;
+    if (finalResult === 'ผ่าน') {
       result.passed++;
       donutCounts.passed++;
-    } else if (w.evaluation_result === 'ไม่ผ่าน' || w.current_status_public === 'terminated') {
+    } else if (finalResult === 'ไม่ผ่าน' || w.current_status_public === 'terminated') {
       result.failedOrClosed++;
       donutCounts.failedOrClosed++;
     } else if (w.current_status_public === 'need_revision') {

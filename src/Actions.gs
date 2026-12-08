@@ -136,7 +136,17 @@ function performStateTransition_(ss, user, e) {
     handoff_pending: false, current_owner_org: newOwnerOrg,
     current_handler_name: user.display_name || user.user_email, next_step_text: newState.public_hint || '',
   };
-  if (transition.result_value) updates.evaluation_result = transition.result_value;
+  // 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation" ข้อ
+  // 3/7/14: Root Cause จริง (ตรวจจาก WORKFLOW_TRANSITIONS_SEED, Constants.gs) — s9_4_s10_pass/s9_4_s10_fail (ผล
+  // รอบที่ 2) มี result_value="ผ่าน"/"ไม่ผ่าน" เหมือน s7_s7_1/s7_s7_4 (ผลรอบแรก) เขียนลง evaluation_result คอลัมน์
+  // เดียวกันมาตลอด ทำให้รอบ 2 เขียนทับผลรอบแรกจริงเมื่องานเดินผ่าน s7_2/s7_3 (แก้ไข) มาก่อน แยกปลายทางการเขียนตาม
+  // from_state ของ transition เอง (s9_4 เท่านั้น = รอบ 2) ไปลงคอลัมน์ใหม่ evaluation_result_round2 แทน
+  // (SHEET_HEADERS[SHEET.WORKS], Constants.gs) evaluation_result เดิมคงค่าผลรอบแรกไว้ตลอดไปนับจากนี้ ไม่ถูกแก้
+  // โดย transition อื่นใดนอกจาก s7_s7_1..s7_s7_4 เหมือนเดิมทุกประการ
+  if (transition.result_value) {
+    if (transition.from_state === 's9_4') updates.evaluation_result_round2 = transition.result_value;
+    else updates.evaluation_result = transition.result_value;
+  }
   // 2026-10-21 — เขียนวันครบกำหนดแก้ไขที่เจ้าหน้าที่เลือกเองลง Works (เฉพาะ transition s7_2/s7_3 เท่านั้น ตัวแปร
   // เป็น null สำหรับ transition อื่นทั้งหมด จึงไม่กระทบ/เขียนทับค่าเดิมของ transition อื่นเลย)
   if (revisionDueDateObj) updates.revision_due_date = revisionDueDateObj;

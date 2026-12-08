@@ -1578,8 +1578,11 @@ function renderInspectionHistoryPanel_(events) {
  *   รอบที่ 1 = แถว transition from_station='s7' (bare hub, 4 ทางเลือก — มีได้แค่แถวเดียวจริงเพราะ s7 ตัดสินครั้ง
  *   เดียวตาม Business Rule ที่ยืนยัน) รอบที่ 2 = แถว transition from_station='s9_4' (2 ทางเลือกผ่าน/ไม่ผ่าน — ยืนยัน
  *   จาก logWorkflowTransitionsForStep6To9 ว่า s9_4_s10_pass/s9_4_s10_fail ทั้งคู่ to_state='s10' เหมือนกัน แยก
- *   ผลไม่ได้จาก to_station ต้องใช้ work.evaluation_result ปัจจุบันแทน — ปลอดภัยเพราะมีรอบ 2 ได้แค่ครั้งเดียวจริง
- *   ตามที่ยืนยัน ไม่ต้องแยกราย event)
+ *   ผลไม่ได้จาก to_station ต้องใช้ work.evaluation_result_round2 แทน — มีรอบ 2 ได้แค่ครั้งเดียวจริงตามที่ยืนยัน
+ *   ไม่ต้องแยกราย event)
+ * 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation" ข้อ 3/7:
+ * เปลี่ยนจาก work.evaluation_result (ชนกับผลรอบแรกจริง — ดู Actions.gs) เป็น work.evaluation_result_round2
+ * คอลัมน์ใหม่ที่แยกเก็บผลรอบ 2 โดยเฉพาะ
  */
 function buildConsiderationEvents_(history, work) {
   var events = [];
@@ -1596,9 +1599,12 @@ function buildConsiderationEvents_(history, work) {
   var round2 = history.filter(function (h) { return h.action === 'transition' && h.from_station === 's9_4'; })
     .sort(function (a, b) { return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); })[0];
   if (round2) {
-    var isPass2 = work.evaluation_result === 'ผ่าน';
+    // 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation" ข้อ
+    // 3/7: evaluation_result แยกจากผลรอบ 2 เด็ดขาดแล้ว (เขียนคนละคอลัมน์ตั้งแต่ performStateTransition_, Actions.gs
+    // — ดู evaluation_result_round2 คอลัมน์ใหม่) อ่านฟิลด์ใหม่นี้แทน ไม่ชนกับผลรอบแรกอีกต่อไป
+    var isPass2 = work.evaluation_result_round2 === 'ผ่าน';
     events.push({
-      round: 2, resultText: work.evaluation_result || round2.to_station, tone: isPass2 ? 'step2pass' : 'step2fail',
+      round: 2, resultText: work.evaluation_result_round2 || round2.to_station, tone: isPass2 ? 'step2pass' : 'step2fail',
       actionDate: round2.action_date, bookNo: round2.book_no, dueDate: '',
       note: round2.note, actionBy: round2.action_by, actionByOrg: round2.action_by_org,
     });
@@ -2615,7 +2621,16 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
       });
       dateInputHtml += '</div>';
       bookNoCellHtml = '—'; // เลขหนังสือกรอกใน Popover ของแต่ละตัวเลือกแล้ว ไม่ซ้ำคอลัมน์นี้ (เหมือน branch อื่น)
-    } else if (state === 'current' && model.eligibleTransitions.length > 1 && n === 7) {
+    } else if (state === 'current' && model.eligibleTransitions.length > 1 && (n === 7 || n === 9)) {
+      // 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation"
+      // ข้อ 4/5: ขยายเงื่อนไขจาก n===7 เดิม (bare s7, ผลรอบแรก) ให้ครอบ n===9 ด้วย (main step 9 — สถานีเดียวที่มี
+      // eligibleTransitions>1 จริงในกลุ่มนี้คือ s9_4 เท่านั้น ยืนยันจาก WORKFLOW_TRANSITIONS_SEED: s9_1/s9_2/s9_3
+      // มีทางออก active เดียวเสมอ) เพื่อให้ "ผลการพิจารณาครั้งที่ 2" (s9_4, 2 ตัวเลือกผ่าน/ไม่ผ่าน ที่เพิ่งเปิดใช้
+      // งานใหม่ตามข้อ 4 — ดู migrateEnableSecondRoundFailOption(), Setup.gs) ใช้ Floating Label Evaluation Popup
+      // component เดียวกับขั้นตอนที่ 3 ตามที่ระบุ ไม่สร้าง Popup ใหม่ซ้ำ (ข้อ 5 "ห้ามสร้าง Popup ใหม่ซ้ำ") เนื้อหา
+      // ภายใน (.swft-eval-field 2 ช่อง — วันที่รับหนังสือ/เลขหนังสือ, needsDueDate=false เสมอเพราะ
+      // REVISION_DUE_DATE_STATE_KEYS_ ไม่มี s10 — ไม่แสดงช่องวันครบกำหนดแก้ไข ตรงข้อ 5 เป๊ะ) ไม่ต้องแก้โค้ดเพิ่ม
+      // อีกเลยในบล็อกนี้ ใช้ t.button_label/t.transition_id ของ s9_4_s10_pass/fail ตรงๆ เหมือน transition อื่น
       // 2026-12-03 — requirement "STRICT IMPLEMENTATION AUDIT & BUG FIX — Floating Label Evaluation Popup":
       // ตรวจ Source Code จริงแล้วพบว่า Popup ของ n===7 (เพิ่มรอบก่อน commit b8a32b5) เป็นแบบ Placeholder ล้วนๆ
       // (ตามสเปค "Single-line Evaluation Popup" รอบนั้นที่ขอไว้ชัดเจนว่า "ไม่ต้องมี Label...ใช้ Placeholder แทน")
@@ -2862,9 +2877,11 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // อีกต่อไปในโครงสร้างใหม่ ไม่เปลี่ยน logic ภายในแม้แต่บรรทัดเดียว (PART 7/PART G เดิมทุกประการ)
     if (n === 7) {
       var round2Resolved = history.some(function (h) { return h.action === 'transition' && h.from_station === 's9_4'; });
-      if (round2Resolved && (work.evaluation_result === 'ผ่าน' || work.evaluation_result === 'ไม่ผ่าน')) {
-        var tone2 = work.evaluation_result === 'ผ่าน' ? 'step2pass' : 'step2fail';
-        resultCellHtml = '<span class="swft-result-badge swft-result-badge-' + tone2 + '">' + escapeHtml_(work.evaluation_result) + '</span>';
+      // 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation"
+      // ข้อ 3/7: อ่าน evaluation_result_round2 แทน evaluation_result เดิม (แยกคอลัมน์กันแล้ว ดู Actions.gs)
+      if (round2Resolved && (work.evaluation_result_round2 === 'ผ่าน' || work.evaluation_result_round2 === 'ไม่ผ่าน')) {
+        var tone2 = work.evaluation_result_round2 === 'ผ่าน' ? 'step2pass' : 'step2fail';
+        resultCellHtml = '<span class="swft-result-badge swft-result-badge-' + tone2 + '">' + escapeHtml_(work.evaluation_result_round2) + '</span>';
       }
       var considerationEvents = buildConsiderationEvents_(history, work);
       if (considerationEvents.length) {
