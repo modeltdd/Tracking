@@ -2899,11 +2899,21 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
 
     var bucketIdx = resolveOwnerStep_(n) - 1;
     if (bucketIdx < 0 || bucketIdx >= ownerBuckets.length) return; // เคสขอบ ไม่ควรเกิดจริง — กันไว้
+    // 2026-12-09 — requirement "UI CONSOLIDATION — ย้ายข้อมูลรับเรื่องขึ้นสู่ขั้นตอนหลักที่ 1": n=1 (s1
+    // "รับเรื่องจากหน่วยงาน", mode readonly_register) ไม่แสดงเป็นแถวย่อยอีกต่อไป (ข้อ 3) — เก็บ dateInputHtml/
+    // bookNoCellHtml ที่คำนวณไว้แล้วเป๊ะ (admin_received_date/forwarding_book_no ตรงจาก Register เดิมทุกประการ
+    // ไม่คำนวณใหม่) ไว้ที่ mainRowOverride ของ Owner bucket นี้ด้วย ยังคง push เข้า subRows ตามเดิมทุกประการ
+    // (ไม่ return ก่อน) เพื่อให้ state ของ n=1 ยังถูกนับรวมใน anyCurrent/allDone คำนวณ bucketState ของแถวหลัก
+    // เหมือนก่อนแก้ (กันกระทบ Workflow อื่นตามข้อ 8) — ตั้ง hiddenFromDisplay ไว้ให้ loop render subrow ด้านล่าง
+    // ข้ามไปไม่สร้าง <tr> ซ้ำให้เท่านั้น
+    if (n === 1) {
+      ownerBuckets[bucketIdx].mainRowOverride = { dateInputHtml: row.dateInputHtml, bookNoCellHtml: row.bookNoCellHtml };
+    }
     ownerBuckets[bucketIdx].subRows.push({
       state: row.state, label: row.label, resultCellHtml: resultCellHtml,
       dateInputHtml: row.dateInputHtml, bookNoCellHtml: row.bookNoCellHtml,
       historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, editBtnHtml: row.editBtnHtml, inspectRowHtml: inspectRowHtml,
-      outcomeTone: row.outcomeTone,
+      outcomeTone: row.outcomeTone, hiddenFromDisplay: n === 1,
     });
   });
 
@@ -2985,18 +2995,23 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // Chevron Icon ล้วน (.swft-chevron-btn หมุนด้วย CSS ตาม aria-expanded ไม่สลับ text อีกต่อไป) กดที่แถวทั้งแถว
     // เปิด/หุบได้เลย (swft-group-row-clickable, SWFT_GROUP_TOGGLE_SCRIPT_ ผูก listener ไว้ที่ <tr> ตรงๆ — คลิกปุ่ม
     // ก็ bubble ไปโดนตัวเดียวกัน ไม่ต้องมี listener ซ้ำ 2 ชุด)
+    // 2026-12-09 — requirement "UI CONSOLIDATION" ข้อ 2/4: Owner bucket 1 ("สำนักงานเขตรับเรื่องของท่านแล้ว")
+    // เท่านั้นที่มี mainRowOverride (ตั้งไว้ด้านบนจาก n=1) — แถวหลักของ bucket อื่นยังแสดง "-" เดิมทุกประการ
+    var mdDate = bucket.mainRowOverride ? bucket.mainRowOverride.dateInputHtml : '-';
+    var mdBookNo = bucket.mainRowOverride ? bucket.mainRowOverride.bookNoCellHtml : '-';
     rowsHtml += '<tr class="swft-row swft-group-row swft-row-' + bucketState + (hasSubRows ? ' swft-group-row-clickable' : '') + '" data-step="' + bucket.order + '">' +
       '<td class="swft-col-order"><span class="swfg-badge swfg-badge-' + badgeTone + '">' + bucket.order + '</span></td>' +
       '<td class="swft-col-step"><div class="swft-step-cell"><span class="swft-step-icon">' + staffStepIcon_(bucket.label) + '</span>' +
       '<strong class="swft-step-name">' + escapeHtml_(bucket.label) + '</strong></div></td>' +
       '<td class="swft-col-result">-</td>' +
-      '<td class="swft-col-date">-</td>' +
-      '<td class="swft-col-bookno">-</td>' +
+      '<td class="swft-col-date">' + mdDate + '</td>' +
+      '<td class="swft-col-bookno">' + mdBookNo + '</td>' +
       '<td class="swft-col-detail">' +
       (hasSubRows ? '<button type="button" class="swft-chevron-btn" data-wfg-toggle="' + groupId + '" aria-expanded="false" aria-label="ดูรายละเอียดขั้นตอน">&#9662;</button>' : '') +
       '</td></tr>';
 
     bucket.subRows.forEach(function (sub) {
+      if (sub.hiddenFromDisplay) return; // ข้อ 3 — n=1 ไม่แสดงแถวย่อยอีกต่อไป (ยังนับ state ไว้ด้านบนแล้ว)
       rowsHtml += '<tr class="swft-row swft-subrow swft-row-' + sub.state + '" data-wfg-member="' + groupId + '" style="display:none">' +
         '<td class="swft-col-order"></td>' +
         '<td class="swft-col-step"><div class="swft-step-cell swft-subrow-indent"><span class="swft-step-icon">' + staffStepIcon_(sub.label) + '</span>' +
