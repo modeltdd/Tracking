@@ -510,6 +510,14 @@ function migrateAddWorksColumns_() {
   Logger.log('เพิ่มคอลัมน์ใหม่ในชีต Works: ' + newCols.join(', ') + ' (ที่ตำแหน่งคอลัมน์ ' + (realHeaderLen + 1) + ')');
 }
 
+/** 2026-12-09 — migrateAddWorksColumns_() มี _ ท้ายชื่อ (ไม่โผล่ใน dropdown "เลือกฟังก์ชันที่เรียกใช้" ของ Apps
+ *  Script Editor ตามธรรมเนียม _ ท้าย = internal ของโปรเจกต์นี้) เพิ่ม wrapper ไม่มี _ นี้ไว้ให้ผู้ใช้รันตรงจาก
+ *  Editor ได้ (เช่น ตอนต้องเพิ่มคอลัมน์ evaluation_result_round2 ให้ชีต Works จริง) ไม่เปลี่ยนพฤติกรรมฟังก์ชันเดิม
+ *  แม้แต่บรรทัดเดียว แค่เป็นทางเข้าเพิ่ม */
+function runAddWorksColumns() {
+  migrateAddWorksColumns_();
+}
+
 /**
  * 2026-11-19 — เหมือน migrateAddWorksColumns_ เป๊ะ (เทียบ header จริงกับ SHEET_HEADERS ปัจจุบัน เติมเฉพาะส่วน
  * ที่ขาด) แต่ใช้กับชีต StatusHistory แทน — ต้องรันก่อนใช้งาน field "เลขหนังสือ" ใหม่ (book_no คอลัมน์ใหม่,
