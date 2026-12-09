@@ -4643,7 +4643,14 @@ function sc2CardCss_() {
     '.sc2-hero-avatar{flex:0 0 auto;width:48px;height:48px;border-radius:50%;background:#1a7a52;color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;}' +
     '.sc2-hero-main{flex:1 1 180px;min-width:0;}' +
     '.sc2-hero-name{font-size:20px;font-weight:700;color:#1f3b54;word-wrap:break-word;overflow-wrap:anywhere;}' +
-    '.sc2-hero-position{font-size:13px;color:#64748b;margin-top:2px;}' +
+    '.sc2-hero-position{font-size:13px;color:#64748b;}' +
+    // 2026-12-09 — requirement "UX/UI UPDATE — Relocate Contact Number to Profile Header" ข้อ 3: เบอร์โทรอยู่
+    // บรรทัดเดียวกับตำแหน่งเมื่อพื้นที่พอ (flex-wrap:wrap รองรับ Mobile ข้อ "รองรับ Desktop และ Mobile" — ห่อ
+    // บรรทัดใหม่เองถ้าแคบ ไม่ต้องเขียน media query แยก) เส้นแบ่งบาง ๆ (.sc2-hero-position-sep) ระหว่าง 2 ส่วน
+    '.sc2-hero-position-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:2px;}' +
+    '.sc2-hero-position-sep{width:1px;height:12px;background:#cbd5db;flex-shrink:0;}' +
+    '.sc2-hero-phone{display:flex;align-items:center;gap:6px;font-family:Sarabun,sans-serif;font-size:13px;font-weight:500;color:#1f3b54;white-space:nowrap;}' +
+    '.sc2-hero-phone-icon{font-size:14px;line-height:1;color:#19734f;}' +
     '.sc2-hero-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}' +
     '.sc2-chip{display:inline-block;background:#f5f8f7;border:1px solid #e3ebe8;color:#1f3b54;font-size:12px;border-radius:999px;padding:3px 10px;max-width:100%;overflow-wrap:anywhere;}' +
     '.sc2-hero-regno{flex:0 0 auto;text-align:right;min-width:0;}' +
@@ -4746,12 +4753,22 @@ function renderWorkSavedDataCard_(ss, work) {
   var regNoHtml = work.tracking_no
     ? '<div class="sc2-hero-regno"><div class="sc2-hero-regno-label">เลขทะเบียน</div><div class="sc2-hero-regno-value">' + escapeHtml_(work.tracking_no) + '</div></div>'
     : '';
+  // 2026-12-09 — requirement "UX/UI UPDATE — Relocate Contact Number to Profile Header" ข้อ 1/2/5: เบอร์โทร
+  // ย้ายมาอยู่บรรทัดเดียวกับตำแหน่ง (เดิมอยู่แถบข้อมูลหน่วยงาน — ดู orgBarSegments ด้านล่าง เอาออกจากที่นั่นแล้ว)
+  // field/การแปลงรูปแบบ (sc2FormatPhone_ กู้เลข 0 นำหน้า) เดิมทุกประการ ไม่มีเบอร์ = ไม่แสดงไอคอน/เส้นแบ่งเลย (ข้อ 5)
+  var phoneText = sc2FormatPhone_(work.phone);
+  var positionLineHtml = '<div class="sc2-hero-position-row"><span class="sc2-hero-position">' +
+    escapeHtml_(work.position || '-') + '</span>' +
+    (phoneText ? '<span class="sc2-hero-position-sep" aria-hidden="true"></span>' +
+      '<span class="sc2-hero-phone"><span class="sc2-hero-phone-icon" aria-hidden="true">&#128222;</span>' +
+      escapeHtml_(phoneText) + '</span>' : '') +
+    '</div>';
   var heroHtml = '' +
     '<div class="sc2-hero">' +
     '<div class="sc2-hero-avatar">' + escapeHtml_(sc2Initial_(work.first_name)) + '</div>' +
     '<div class="sc2-hero-main">' +
     '<div class="sc2-hero-name">' + escapeHtml_(fullNameText) + '</div>' +
-    '<div class="sc2-hero-position">' + escapeHtml_(work.position || '-') + '</div>' +
+    positionLineHtml +
     ((specialtyChipHtml || positionNoChipHtml) ? '<div class="sc2-hero-chips">' + specialtyChipHtml + positionNoChipHtml + '</div>' : '') +
     '</div>' +
     regNoHtml +
@@ -4766,7 +4783,6 @@ function renderWorkSavedDataCard_(ss, work) {
   // (array.join แทนการเช็คทีละจุด กัน separator ลอยไม่มีอะไรตามหลัง)
   var orgMasterRow = work.organization_id ? findOrganizationMasterById_(ss, work.organization_id) : null;
   var orgTypeText = orgMasterRow ? orgMasterRow.organization_type : '';
-  var phoneText = sc2FormatPhone_(work.phone);
   var orgBarSegments = [];
   orgBarSegments.push('<span class="sc2-orgbar-head"><span class="sc2-orgbar-icon" aria-hidden="true">&#127973;</span>' +
     '<span class="sc2-orgbar-label">ข้อมูลหน่วยงาน</span></span>');
@@ -4777,10 +4793,9 @@ function renderWorkSavedDataCard_(ss, work) {
     orgBarSegments.push('<span class="sc2-orgbar-meta"><span class="sc2-orgbar-metaicon" aria-hidden="true">&#128205;</span>' +
       escapeHtml_(work.province) + '</span>');
   }
-  if (phoneText) {
-    orgBarSegments.push('<span class="sc2-orgbar-meta"><span class="sc2-orgbar-metaicon" aria-hidden="true">&#128222;</span>' +
-      escapeHtml_(phoneText) + '</span>');
-  }
+  // 2026-12-09 — requirement "UX/UI UPDATE — Relocate Contact Number to Profile Header" ข้อ 1/4: เบอร์โทรย้ายไป
+  // แสดงที่บรรทัดตำแหน่งในส่วนข้อมูลบุคคลแทนแล้ว (ดู positionLineHtml ด้านบน) ไม่แสดงซ้ำที่แถบนี้อีก (ข้อ "ไม่มี
+  // เบอร์โทรศัพท์ในแถบข้อมูลหน่วยงาน")
   var orgInfoHtml = '<div class="sc2-orgbar">' +
     orgBarSegments.join('<span class="sc2-orgbar-sep" aria-hidden="true"></span>') + '</div>';
 
