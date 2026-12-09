@@ -769,6 +769,56 @@ function diagnoseEvaluationResultRound2Overwrite() {
   Logger.log('=== จบรายการ (' + affected.length + ' รายการ) — ไม่มีการแก้ไขข้อมูลใดๆ จากฟังก์ชันนี้ ===');
 }
 
+/**
+ * 2026-12-09 — ผู้ใช้รัน diagnoseEvaluationResultRound2Overwrite() แล้วยืนยัน 2 รายการที่ได้รับผลกระทบจริง
+ * (302 งาน) และอนุมัติให้ "เขียน evaluation_result กลับเป็นผลรอบแรกจริง + ย้ายค่าที่ถูกทับไปเก็บที่
+ * evaluation_result_round2 แทน" (ไม่เสียข้อมูล แค่ย้ายที่เก็บให้ถูกคอลัมน์ — เหมือน repairPositionNoCorruption()
+ * รอบก่อน) เขียน work_id/ค่าตายตัวทั้ง 2 รายการจาก Log รอบนั้นตรงๆ (ไม่ re-scan ด้วย
+ * diagnoseEvaluationResultRound2Overwrite() ซ้ำ กันพลาดถ้ามีงานใหม่เข้าเงื่อนไขเดียวกันโดยไม่ตั้งใจหลัง Log ถูก
+ * บันทึกไว้) ทั้งสองรายการรอบแรกจริงคือ s7_2 (ตาม Log) จึงคืนค่าเป็น "แก้ไข 2 เดือน" ตรงกับ
+ * WORKFLOW_TRANSITIONS_SEED.s7_s7_2.result_value (Constants.gs) เขียน AuditLog 2 รายการต่องาน (1 รายการต่อ
+ * field ที่เปลี่ยน) เก็บค่าเดิม (ที่ผิด) ไว้เป็นหลักฐาน ไม่ลบ/แก้ field อื่นใดเลย (current_station_key/
+ * current_status_public ไม่ถูกแตะ — งานเดินมาถึง s10 จริงแล้วตาม StatusHistory ไม่เปลี่ยน) รันจาก Editor ครั้งเดียว
+ * แล้วดู Log ยืนยันผล
+ */
+function repairEvaluationResultRound2Overwrite() {
+  var ss = getSpreadsheet_();
+  var fixes = [
+    { work_id: '54e53db0-fbc6-4131-b40d-de5bc7634112', tracking_no: '69-289', round1Result: 'แก้ไข 2 เดือน', round2Result: 'ผ่าน' },
+    { work_id: '9753214b-7e06-4819-80a0-4f876c851102', tracking_no: '69-290', round1Result: 'แก้ไข 2 เดือน', round2Result: 'ผ่าน' },
+  ];
+
+  var fixedCount = 0;
+  fixes.forEach(function (fx) {
+    var work = findWorkById_(ss, fx.work_id);
+    if (!work) { Logger.log('ข้าม — ไม่พบ work_id=' + fx.work_id); return; }
+    var oldValue = work.evaluation_result;
+
+    updateWorkRow_(ss, fx.work_id, {
+      evaluation_result: fx.round1Result,
+      evaluation_result_round2: fx.round2Result,
+    });
+
+    appendRowByHeader_(ss.getSheetByName(SHEET.AUDIT_LOG), SHEET_HEADERS[SHEET.AUDIT_LOG], {
+      audit_id: Utilities.getUuid(), timestamp: now_(), user_email: 'system',
+      action: 'fix_evaluation_result_round2_overwrite', work_id: fx.work_id,
+      field_changed: 'evaluation_result', old_value: oldValue, new_value: fx.round1Result,
+    });
+    appendRowByHeader_(ss.getSheetByName(SHEET.AUDIT_LOG), SHEET_HEADERS[SHEET.AUDIT_LOG], {
+      audit_id: Utilities.getUuid(), timestamp: now_(), user_email: 'system',
+      action: 'fix_evaluation_result_round2_overwrite', work_id: fx.work_id,
+      field_changed: 'evaluation_result_round2', old_value: '', new_value: fx.round2Result,
+    });
+
+    fixedCount++;
+    Logger.log('แก้แล้ว: work_id=' + fx.work_id + ' tracking_no=' + fx.tracking_no +
+      ' | evaluation_result: "' + oldValue + '" -> "' + fx.round1Result + '"' +
+      ' | evaluation_result_round2: "" -> "' + fx.round2Result + '"');
+  });
+
+  Logger.log('=== แก้ evaluation_result/evaluation_result_round2 สำเร็จ ' + fixedCount + ' / ' + fixes.length + ' รายการ ===');
+}
+
 /** สร้าง+seed ชีต Master Data ใหม่ — ข้ามการ seed ถ้าชีตมีข้อมูลอยู่แล้ว (MasterMedicalDomains/Specialties
  *  เก็บไว้เป็นหลักฐานเดิม ไม่ลบ แต่เลิก seed/อ้างอิงต่อแล้ว 2026-09-15 รอบ 3 — ดูเหตุผลที่ Constants.gs) */
 function migrateAddMasterDataSheets_() {
