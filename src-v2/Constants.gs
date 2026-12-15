@@ -293,7 +293,7 @@ var WORKFLOW_STATES_SEED = [
   { key: 's9_1', order: '9.1', name: 'เลขาส่งเอกสารให้กรรมการ ครั้งที่ 2', org: 'เลขา', days: 3, pub: 'in_review' },
   { key: 's9_2', order: '9.2', name: 'ประธานนัดประชุม ครั้งที่ 2', org: 'ประธานกรรมการ', days: 7, pub: 'in_review' },
   { key: 's9_3', order: '9.3', name: 'กรรมการประชุมพิจารณา ครั้งที่ 2', org: 'กรรมการ', days: 15, pub: 'in_review' },
-  { key: 's9_4', order: '9.4', name: 'เลขาแจ้งผลการพิจารณา ครั้งที่ 2 มาที่ สนง เขต', org: 'เลขา', days: 3, pub: 'pending_approval' },
+  { key: 's9_4', order: '9.4', name: 'เลขาแจ้งผลการพิจารณา ครั้งที่ 2 มาที่ สนง เขต', org: 'สนง เขต', days: 3, pub: 'pending_approval' },
   // 2026-12-15 — BUG FIX "แยกการบันทึกขั้นตอนที่ 7 และ 8": state คั่นหลังตัดสินผลรอบ 2 (บทบาทเดียวกับ s7_1/s7_4 ของ
   // รอบแรก) เดิม s9_4 ไป s10 ตรง ทำให้บันทึกผลครั้งเดียวปิดทั้งขั้นตอนที่ 7 และ 8 ลำดับ 9.41/9.42 อยู่ในช่วง 9.4-9.49
   // ของ OWNER_REVISION_TIMELINE_STEPS_ (PublicTrack.gs) จึงยังนับเป็นขั้นตอนที่ 7 จนกว่าจะแจ้งผลหน่วยงานจริง
@@ -480,8 +480,11 @@ var WORKFLOW_TRANSITIONS_SEED = [
   // ชีตจริงต้องรัน migrateSeparateSecondRoundResultStep() (Setup.gs) 1 ครั้ง
   { id: 's9_4_s10_pass', from: 's9_4', to: 's10', label: 'ผ่าน (รอบ 2)', note: false, result: 'ผ่าน', active: false },
   { id: 's9_4_s10_fail', from: 's9_4', to: 's10', label: 'ไม่ผ่าน (รอบ 2)', note: false, result: 'ไม่ผ่าน', active: false },
-  { id: 's9_4_s9_4_1', from: 's9_4', to: 's9_4_1', label: 'ผ่าน (รอบ 2)', note: false, result: 'ผ่าน' },
-  { id: 's9_4_s9_4_2', from: 's9_4', to: 's9_4_2', label: 'ไม่ผ่าน (รอบ 2)', note: false, result: 'ไม่ผ่าน' },
+  { id: 's9_4_s9_4_1', from: 's9_4', to: 's9_4_1', label: 'ผ่าน (รอบ 2)', note: false, result: 'ผ่าน', active: false },
+  { id: 's9_4_s9_4_2', from: 's9_4', to: 's9_4_2', label: 'ไม่ผ่าน (รอบ 2)', note: false, result: 'ไม่ผ่าน', active: false },
+  // 2026-12-15 — requirement "Simplify Workflow Step 7": ไม่เลือกผลรอบ 2 แล้ว ทางออกเดียวของ s9_4 ไม่มีผล (result ว่าง)
+  // ชีตจริงต้องรัน migrateSimplifyStep7() (Setup.gs) 1 ครั้ง
+  { id: 's9_4_s10', from: 's9_4', to: 's10', label: 'แจ้งผลหน่วยงาน', note: false, result: '' },
   { id: 's9_4_1_s10', from: 's9_4_1', to: 's10', label: 'แจ้งผลหน่วยงาน', note: false, result: '' },
   { id: 's9_4_2_s10', from: 's9_4_2', to: 's10', label: 'แจ้งผลหน่วยงาน', note: false, result: '' },
 ];

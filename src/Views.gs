@@ -1596,7 +1596,11 @@ function buildConsiderationEvents_(history, work) {
       note: round1.note, actionBy: round1.action_by, actionByOrg: round1.action_by_org,
     });
   }
-  var round2 = history.filter(function (h) { return h.action === 'transition' && h.from_station === 's9_4'; })
+  // 2026-12-15 — s9_4_s10 (แจ้งผลหน่วยงาน) ไม่ใช่การตัดสินผล ไม่นับเป็นผลการพิจารณาครั้งที่ 2
+  var round2 = history.filter(function (h) {
+    return h.action === 'transition' && h.from_station === 's9_4' &&
+      !(h.to_station === 's10' && String(h.note || '').indexOf('แจ้งผลหน่วยงาน') === 0);
+  })
     .sort(function (a, b) { return new Date(b.created_at).getTime() - new Date(a.created_at).getTime(); })[0];
   if (round2) {
     // 2026-12-08 — requirement "WORKFLOW UPDATE — Preserve First Evaluation & Independent Second Evaluation" ข้อ
@@ -2032,119 +2036,13 @@ function buildStep89StationRows_(work, model, user, baseUrl, returnTo, stepPrevV
       // ไปเป็นไอคอนดินสอในคอลัมน์ "ดูรายละเอียด" ร่วมกับไอคอนประวัติ (editBtnHtml เก็บแยกไว้ ใส่ลง rows.push
       // ด้านล่าง — Panel/Handler/Permission เดิมไม่เปลี่ยนเลย แค่ย้ายตำแหน่งปุ่ม trigger)
       var editBtnHtml = '';
-      var resultCellHtml94 = null; // เฉพาะ s9_4 — ไม่ null แปลว่ามี badge ผ่าน/ไม่ผ่านให้ใช้แทน '-' เดิม
-
-      // 2026-12-09 — BUG FIX "เพิ่มผลการพิจารณาผ่าน/ไม่ผ่าน ในขั้นตอนหลักที่ 7" ข้อ 1/6/8: Root Cause จริง (ตรวจโค้ด
-      // ไม่เดา) — s9_4 เป็นจุดตัดสินใจ (decision hub) เดียวในกลุ่ม [8,9] นี้ที่มี eligibleTransitions > 1 จริง
-      // (s9_4_s10_pass/s9_4_s10_fail ตั้งแต่เปิด "ไม่ผ่าน" กลับมาด้วย migrateEnableSecondRoundFailOption() — ยืนยัน
-      // จาก WORKFLOW_TRANSITIONS_SEED: s8_1/s8_5/s8_6/s9_1/s9_2/s9_3 มีทางออก active เดียวเสมอ ไม่กระทบ) แต่ loop
-      // นี้ (เดิมออกแบบไว้สำหรับสถานีทางเดียวของ Consolidated Main Steps 4-7 เท่านั้น) ไม่มี branch รองรับ
-      // state='current'+eligibleTransitions>1 เลยสักจุด — ตกไปที่ branch "เคสขอบ ไม่มีสิทธิ์" ด้านล่าง (ปุ่ม/ช่อง
-      // กรอก disabled ทั้งหมด) ทำให้กดเลือกผล/บันทึกไม่ได้เลย (ก่อนเปิด "ไม่ผ่าน" กลับมา eligibleTransitions.length
-      // ===1 เข้า branch ธรรมดาด้านล่างแทน มีแค่วันที่/เลขหนังสือ ไม่มี Radio ให้เลือกผลเลยสักตัว — ตรงกับที่ผู้ใช้
-      // รายงานพอดี) resultCellHtml เดิม hardcode '-' เสมอทุกสถานีในกลุ่มนี้ (ดู rows.push ด้านล่าง) จึงไม่เคยแสดงผล
-      // ผ่าน/ไม่ผ่านเลยแม้บันทึกสำเร็จแล้ว (ข้อ 8 — ยืนยันจาก Actions.gs ว่า performStateTransition_ เขียน
-      // evaluation_result_round2 ถูกต้องอยู่แล้วตั้งแต่ WORKFLOW UPDATE รอบก่อน ไม่ใช่ Save Handler ไม่ส่งค่า —
-      // ปัญหาอยู่ที่ Renderer จุดนี้ไม่เคยอ่านมาแสดงเท่านั้น)
-      //
-      // Fix: ใช้ model.hubResolutionByFromStation['s9_4'] (สร้างไว้แล้วใน buildStaffWorkflowModel_ จาก
-      // from_station='s9_4' ใน StatusHistory จริง — ตัวเดียวกับที่ step 3/step 2 ใช้อยู่แล้ว ไม่ใช่ field ใหม่) เป็น
-      // ตัวบอก "ตัดสินผลรอบ 2 แล้วหรือยัง" (คนละความหมายกับ model.doneMap['s9_4'] ที่บอกแค่ "เอกสารผลรอบ 2 มาถึง
-      // สนง เขตแล้ว") ยังไม่ resolve + เป็นสถานีปัจจุบันจริง (model.currentKey==='s9_4') -> state='current' เปิด
-      // Floating Label Evaluation Popup Component เดียวกับขั้นตอนที่ 3 เป๊ะ (.swft-eval-popover, copy มาจาก branch
-      // n===7||n===9 ในลูปหลักด้านบนตรงๆ ไม่ได้สร้าง Popup ใหม่ ตามข้อ 3/5 "ห้ามสร้าง Popup ใหม่ซ้ำ") resolve แล้ว
-      // -> state='done' อ่านวันที่/เลขหนังสือจาก hubResolved ตรงๆ (ข้อมูลที่กรอกจริงตอนเลือกผล สมมาตรกับขั้นตอนที่ 3
-      // ที่ก็อ่าน hubResolutionByFromStation แบบเดียวกัน ไม่ใช่วันที่เอกสารมาถึง s9_4 ครั้งแรก) resultCellHtml ใช้
-      // work.evaluation_result_round2 ตรงๆ (Actions.gs เขียนแยกจาก evaluation_result ของรอบแรกแล้วตั้งแต่รอบก่อน —
-      // ข้อ 6 "ห้ามเขียนทับผลรอบแรก" เป็นจริงอัตโนมัติ ไม่ต้องเพิ่มโค้ดกันเอง) สี Badge ตรงข้อ 9 (#1f8a4c/#b23a3a —
-      // คลาส .swft-result-badge-step2pass/-step2fail เดิมมีสีนี้อยู่แล้วพอดี ไม่สร้าง CSS ใหม่) ปุ่มแก้ไข (pencil)
-      // ของแถว done นี้แก้ได้แค่วันที่/เลขหนังสือเดิม (เหมือนขั้นตอนที่ 3 เป๊ะ — ไม่มีปุ่มแก้ไขเปลี่ยนผลผ่าน<->ไม่ผ่าน
-      // ในระบบนี้แม้แต่ขั้นตอนที่ 3 เอง ข้อ "ห้ามสร้าง Save Handler ซ้ำโดยไม่จำเป็น")
-      var handled94 = false;
-      if (s.station_key === 's9_4') {
-        // 2026-12-15 — ถ้างานกลับมาอยู่ที่ s9_4 อีก (Admin ย้อนสถานะ) ต้องเปิดฟอร์มให้ตัดสินใหม่ ไม่ใช่โชว์ผลเดิมเป็น done
-        var hubResolved94 = model.currentKey === 's9_4' ? null : model.hubResolutionByFromStation['s9_4'];
-        if (hubResolved94) {
-          handled94 = true;
-          state = 'done';
-          var isoVal94 = formatDateYYYYMMDD_(hubResolved94.enteredAt);
-          var editPanelId94 = 'swft-eval-editpanel-' + hubResolved94.historyId;
-          var editBtnId94 = 'swft-eval-editbtn-' + hubResolved94.historyId;
-          var dateDisplayText94 = isoVal94 ? formatDateDDMMYYYYBuddhist_(hubResolved94.enteredAt) : '—';
-          // 2026-12-09 — สิทธิ์แก้ไขของแถวนี้ต้องเช็คกับ org ของสถานีปลายทางจริง (hubResolved94.toStation=s9_4_1/s9_4_2 หรือ s10 ในงานเก่า,
-          // org='สนง เขต') ไม่ใช่ org ของ s9_4 เอง ('เลขา' — canEditThis ตัวนอกคำนวณมาจาก s9_4 โดยตรง ใช้ผิด
-          // จุดจะทำให้ปุ่มแก้ไขขึ้น/หายไม่ตรงกับสิทธิ์จริงฝั่ง server — performEditStepDate_ (Actions.gs) เช็ค
-          // resolveResponsibleOrg_(stationsMap[historyRow.to_station], work) ของ to_station จริงเสมอ)
-          var targetDef94 = model.allStations.filter(function (x) { return x.station_key === hubResolved94.toStation; })[0];
-          var canEditThis94 = model.isAdmin || (targetDef94 && user.organization === resolveResponsibleOrg_(targetDef94, work));
-          // ปุ่มแก้ไข + พาเนลแบบ Floating Popover เดียวกับขั้นตอนที่ 3 เป๊ะ (data-popover-target/-anchor,
-          // SWFT_INSPECT_POPOVER_SCRIPT_ เดิม — ไม่ใช่ data-wf-toggle/.wtbl-panel แบบสถานีอื่นในกลุ่ม [8,9] นี้
-          // ตามข้อ 3 "ใช้ Component เดียวกับขั้นตอนหลักที่ 3") ไม่มีปุ่ม "บันทึก" ของตัวเอง (แก้ไขค่าที่มีอยู่แล้ว
-          // ไม่เปลี่ยนผล/ไม่สร้าง transition ใหม่ — บันทึกผ่าน Floating Save Button เดิม เหมือน n===7 bare ทุกประการ)
-          editBtnHtml = canEditThis94
-            ? '<button type="button" id="' + escapeHtml_(editBtnId94) + '" class="swft-icon-btn swft-edit-icon-btn" ' +
-              'data-popover-target="' + escapeHtml_(editPanelId94) + '" data-popover-anchor="' + escapeHtml_(editBtnId94) + '" ' +
-              'aria-label="แก้ไขข้อมูล" title="แก้ไขข้อมูล" aria-expanded="false">&#9999;</button>'
-            : '';
-          var inlineEditPanelHtml94 = '<div class="swft-inspect-popover swft-eval-popover" id="' + escapeHtml_(editPanelId94) + '" role="dialog" aria-label="แก้ไขข้อมูลผลการพิจารณา">' +
-            '<div class="swft-eval-field swft-eval-date-field">' +
-            '<input id="swft-eval-date-edit-' + escapeHtml_(hubResolved94.historyId) + '" type="date" class="swft-inspect-popover-input input swfg-input" form="swfg-form"' +
-            ' name="action_date_' + escapeHtml_(hubResolved94.historyId) + '" value="' + escapeHtml_(isoVal94) + '" data-original="' + escapeHtml_(isoVal94) + '"' + (canEditThis94 ? '' : ' disabled') + '>' +
-            '<label for="swft-eval-date-edit-' + escapeHtml_(hubResolved94.historyId) + '">วันที่รับหนังสือ</label></div>' +
-            '<div class="swft-eval-field swft-eval-bookno-field">' +
-            '<input id="swft-eval-bookno-edit-' + escapeHtml_(hubResolved94.historyId) + '" type="text" class="swft-inspect-popover-input input swfg-input" form="swfg-form"' +
-            ' name="book_no_' + escapeHtml_(hubResolved94.historyId) + '" value="' + escapeHtml_(hubResolved94.bookNo || '') + '" data-original="' + escapeHtml_(hubResolved94.bookNo || '') + '"' + (canEditThis94 ? '' : ' disabled') + '>' +
-            '<label for="swft-eval-bookno-edit-' + escapeHtml_(hubResolved94.historyId) + '">เลขหนังสือ</label></div>' +
-            '<button type="button" class="swft-inspect-popover-close swft-eval-close" aria-label="ปิด">&times;</button>' +
-            '</div>';
-          dateInputHtml = '<span class="ro-value swft-readonly-cell">' + escapeHtml_(dateDisplayText94) + '</span>' + inlineEditPanelHtml94;
-          bookNoCellHtml = '<span class="ro-value swft-readonly-cell">' + (hubResolved94.bookNo ? escapeHtml_(hubResolved94.bookNo) : 'ยังไม่ได้บันทึกเลขหนังสือ') + '</span>';
-          if (work.evaluation_result_round2 === 'ผ่าน' || work.evaluation_result_round2 === 'ไม่ผ่าน') {
-            var tone94 = work.evaluation_result_round2 === 'ผ่าน' ? 'step2pass' : 'step2fail';
-            resultCellHtml94 = '<span class="swft-result-badge swft-result-badge-' + tone94 + '">' + escapeHtml_(work.evaluation_result_round2) + '</span>';
-          }
-        } else if (s.station_key === model.currentKey && model.eligibleTransitions.length > 1) {
-          handled94 = true;
-          state = 'current';
-          dateInputHtml = '<div class="swft-branch-group" role="radiogroup" aria-label="เลือกผลการพิจารณา">';
-          model.eligibleTransitions.forEach(function (t) {
-            var panelId94 = 'swft-inspect-popover-' + t.transition_id;
-            var isReopenOpt94 = stepPrevValues.wtbl_action === 'state_transition' && stepPrevValues.transition_id === t.transition_id;
-            var dateFieldId94 = 'swft-eval-date-' + t.transition_id;
-            var bookNoFieldId94 = 'swft-eval-bookno-' + t.transition_id;
-            var popoverHtml94 = '<div class="swft-inspect-popover swft-eval-popover" id="' + escapeHtml_(panelId94) + '"' +
-              (isReopenOpt94 ? ' data-auto-open="1"' : '') + ' role="dialog" aria-label="กรอกข้อมูล ' + escapeHtml_(t.button_label) + '">' +
-              '<form method="post" target="_top" action="' + baseUrl + '" style="display:flex;align-items:center;gap:8px;margin:0;">' +
-              '<input type="hidden" name="form_action" value="state_transition">' +
-              '<input type="hidden" name="return_to" value="' + escapeHtml_(returnTo) + '">' +
-              '<input type="hidden" name="work_id" value="' + escapeHtml_(work.work_id) + '">' +
-              '<input type="hidden" name="transition_id" value="' + escapeHtml_(t.transition_id) + '">' +
-              '<div class="swft-eval-field swft-eval-date-field">' +
-              '<input id="' + escapeHtml_(dateFieldId94) + '" class="swft-inspect-popover-input swft-inspect-popover-date" type="date" name="action_date"' +
-              ' aria-label="วันที่รับหนังสือ"' +
-              ' value="' + escapeHtml_(isReopenOpt94 ? (stepPrevValues.action_date || '') : formatDateYYYYMMDD_(now_())) + '" required>' +
-              '<label for="' + escapeHtml_(dateFieldId94) + '">วันที่รับหนังสือ</label></div>' +
-              '<div class="swft-eval-field swft-eval-bookno-field">' +
-              '<input id="' + escapeHtml_(bookNoFieldId94) + '" class="swft-inspect-popover-input swft-inspect-popover-bookno" type="text" name="book_no"' +
-              ' aria-label="เลขหนังสือ" value="' + escapeHtml_(isReopenOpt94 ? (stepPrevValues.book_no || '') : '') + '">' +
-              '<label for="' + escapeHtml_(bookNoFieldId94) + '">เลขหนังสือ</label></div>' +
-              '<button class="swft-inspect-popover-save swft-eval-save" type="submit" data-loading-text="...">บันทึก</button>' +
-              '<button class="swft-inspect-popover-close swft-eval-close" type="button" aria-label="ปิด">&times;</button>' +
-              '</form></div>';
-            dateInputHtml += '<div class="swft-branch-item">' +
-              '<label class="swft-branch-option"><input type="radio" class="swft-branch-radio" name="swft_branch_9_4"' +
-              ' value="' + escapeHtml_(t.transition_id) + '" data-popover-target="' + escapeHtml_(panelId94) + '"' + (isReopenOpt94 ? ' checked' : '') + '>' +
-              '<span>' + escapeHtml_(t.button_label) + '</span></label>' +
-              '</div>' +
-              popoverHtml94;
-          });
-          dateInputHtml += '</div>';
-          bookNoCellHtml = '—';
-        }
-      }
-
-      if (handled94) {
-        // ข้าม branch เดิมทั้งหมดด้านล่าง (dateInputHtml/bookNoCellHtml/editBtnHtml ตั้งไว้แล้วข้างบน)
+      // 2026-12-15 — requirement "Simplify Workflow Step 7": s9_4 ไม่มี Radio/Popup ผลรอบ 2 แล้ว ใช้ branch เดียวกับ
+      // s8_1/s8_5/s8_6 (ขั้นตอนที่ 4-6) ทุกประการ คือวันที่+เลขหนังสือของแถว StatusHistory ที่พางานเข้า s9_4
+      if (s.station_key === 's9_4' && state === 'current' && model.currentKey === 's9_4') {
+        // งานนำเข้าที่เริ่มต้นอยู่ s9_4 เลย (ไม่มีประวัติการเข้า) — ทางออกที่เหลือคือของขั้นตอนที่ 8 ห้ามเปิดช่องซ้ำที่แถวนี้
+        state = 'done';
+        dateInputHtml = '<span class="ro-value swft-readonly-cell">—</span>';
+        bookNoCellHtml = '<span class="ro-value swft-readonly-cell">ยังไม่ได้บันทึกเลขหนังสือ</span>';
       } else if (state === 'done') {
         var rep = model.doneMap[s.station_key];
         var isoVal = formatDateYYYYMMDD_(rep.enteredAt);
@@ -2208,7 +2106,7 @@ function buildStep89StationRows_(work, model, user, baseUrl, returnTo, stepPrevV
       rows.push({
         order: parseFloat(s.station_order), state: state,
         label: splitStationNameDesc_(s.station_name).main,
-        resultCellHtml: resultCellHtml94 || '-', dateInputHtml: dateInputHtml, bookNoCellHtml: bookNoCellHtml,
+        resultCellHtml: s.station_key === 's9_4' ? '—' : '-', dateInputHtml: dateInputHtml, bookNoCellHtml: bookNoCellHtml,
         historyCellHtml: historyCellHtml, detailBtnHtml: detailBtnHtml, editBtnHtml: editBtnHtml, inspectRowHtml: inspectRowHtml,
       });
     });
@@ -2405,9 +2303,11 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // 2026-12-15 — BUG FIX "ขั้นตอนที่ 8 แสดง Radio ผ่าน/ไม่ผ่าน (รอบ 2) ซ้ำกับขั้นตอนที่ 7": เดิมเงื่อนไขนี้รวม s9_4 ไว้ด้วย
     // (ตั้งแต่ 2026-12-01 ตอนที่แถว s9_4 เองยังไม่มีฟอร์มตัดสินผล) แต่ตั้งแต่ 2026-12-09 ฟอร์มนั้นอยู่ที่แถว s9_4 ใน
     // buildStep89StationRows_ แล้ว จึงต้องไม่เปิดแถว n=10 ที่ s9_4 อีก ไม่งั้นฟอร์มเดียวกัน render ซ้ำ 2 แถว
-    // ขั้นตอนที่ 8 เปิดให้กรอกหลังบันทึกผลรอบ 2 แล้วเท่านั้น (s9_4_1/s9_4_2) เป็นการบันทึกแยกคนละครั้งกับขั้นตอนที่ 7
+    // ขั้นตอนที่ 8 เปิดให้กรอกหลังบันทึกขั้นตอนที่ 7 (เข้า s9_4) แล้ว เป็นการบันทึกแยกคนละครั้ง — s9_4_1/s9_4_2 คืองานที่
+    // เลือกผลรอบ 2 ไว้ก่อนยกเลิก Radio (eligibleTransitions > 1 = ชีตยังไม่ได้ migrate ไม่เปิดแถวนี้ กัน Radio โผล่ซ้ำ)
     else if (n === 10 && (work.current_station_key === 's7_1' || work.current_station_key === 's7_4' ||
-        SECOND_ROUND_RESULT_KEYS_[work.current_station_key])) state = 'current';
+        SECOND_ROUND_RESULT_KEYS_[work.current_station_key] ||
+        (work.current_station_key === 's9_4' && model.eligibleTransitions.length <= 1))) state = 'current';
     else state = 'pending';
 
     var rep = null;

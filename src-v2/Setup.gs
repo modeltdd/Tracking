@@ -282,6 +282,10 @@ function migrateSeparateSecondRoundResultStep() {
   var haveState = {}, haveTrans = {};
   readSheetAsObjects_(statesSheet).forEach(function (s) { haveState[s.station_key] = true; });
   readSheetAsObjects_(transSheet).forEach(function (t) { haveTrans[t.transition_id] = true; });
+  if (haveTrans.s9_4_s10) {
+    Logger.log('ข้าม — ใช้ขั้นตอนที่ 7 แบบไม่เลือกผลแล้ว (migrateSimplifyStep7) ไม่ต้องรันฟังก์ชันนี้อีก');
+    return;
+  }
 
   var added = [];
   WORKFLOW_STATES_SEED.forEach(function (st) {
@@ -314,6 +318,48 @@ function migrateSeparateSecondRoundResultStep() {
   Logger.log('เพิ่ม: ' + (added.length ? added.join(', ') : '(ไม่มี — มีอยู่แล้ว)'));
   Logger.log('เส้นทางที่เปิดใช้จาก s9_4/s9_4_1/s9_4_2 (ต้องมี 4): ' + activeIds.join(', '));
   Logger.log('=== ' + (activeIds.length === 4 ? 'สำเร็จ' : 'ผิดปกติ — ส่ง log นี้ให้ผู้พัฒนาตรวจ') + ' ===');
+}
+
+/**
+ * 2026-12-15 — requirement "Simplify Workflow Step 7": ขั้นตอนที่ 7 บันทึกแค่วันที่+เลขหนังสือ ไม่เลือกผลรอบ 2
+ * 1) เพิ่มเส้นทาง s9_4_s10 (ไม่มีผล)  2) ปิด (ไม่ลบ) เส้นทางที่บังคับเลือกผล  3) เปลี่ยนผู้รับผิดชอบ s9_4 เป็น สนง เขต
+ * ให้บันทึกขั้นตอนที่ 8 ต่อได้ และอัปเดต current_owner_org ของงานที่อยู่ s9_4 ให้ตรงกัน
+ * ไม่แตะ evaluation_result/evaluation_result_round2/StatusHistory เลย รันซ้ำได้ ต้อง deploy โค้ดรอบนี้ก่อนรัน
+ */
+function migrateSimplifyStep7() {
+  var ss = getSpreadsheet_();
+  var statesSheet = ss.getSheetByName(SHEET.WORKFLOW_STATES);
+  var transSheet = ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS);
+  var seedTrans = WORKFLOW_TRANSITIONS_SEED.filter(function (t) { return t.id === 's9_4_s10'; })[0];
+  var newOrg = WORKFLOW_STATES_SEED.filter(function (s) { return s.key === 's9_4'; })[0].org;
+
+  var haveTrans = {};
+  readSheetAsObjects_(transSheet).forEach(function (t) { haveTrans[t.transition_id] = true; });
+  if (!haveTrans.s9_4_s10) {
+    appendRowByHeader_(transSheet, SHEET_HEADERS[SHEET.WORKFLOW_TRANSITIONS], {
+      transition_id: seedTrans.id, from_state: seedTrans.from, to_state: seedTrans.to, button_label: seedTrans.label,
+      requires_note: seedTrans.note, result_value: seedTrans.result, active: true,
+    });
+  }
+  ['s9_4_s9_4_1', 's9_4_s9_4_2', 's9_4_s10_pass', 's9_4_s10_fail'].forEach(function (id) {
+    if (haveTrans[id]) updateSheetRowByKey_(transSheet, 'transition_id', id, { active: false });
+  });
+  updateSheetRowByKey_(statesSheet, 'station_key', 's9_4', { org: newOrg });
+
+  readSheetAsObjects_(ss.getSheetByName(SHEET.WORKS)).forEach(function (w) {
+    if (w.current_station_key !== 's9_4' || w.current_owner_org === newOrg) return;
+    updateSheetRowByKey_(ss.getSheetByName(SHEET.WORKS), 'work_id', w.work_id, { current_owner_org: newOrg });
+    Logger.log('ผู้รับผิดชอบงาน ' + w.tracking_no + ': ' + w.current_owner_org + ' -> ' + newOrg);
+  });
+
+  // อ่านกลับจากชีตจริงเพื่อยืนยันผล
+  SpreadsheetApp.flush();
+  var activeIds = readSheetAsObjects_(transSheet).filter(function (t) { return t.active && t.from_state === 's9_4'; })
+    .map(function (t) { return t.transition_id; });
+  var org = getStationsMap_(ss)['s9_4'].org;
+  var ok = activeIds.join() === 's9_4_s10' && org === newOrg;
+  Logger.log('เส้นทางที่เปิดใช้จาก s9_4 (ต้องมีแค่ s9_4_s10): ' + activeIds.join(', ') + ' | ผู้รับผิดชอบ: ' + org);
+  Logger.log('=== ' + (ok ? 'สำเร็จ' : 'ผิดปกติ — ส่ง log นี้ให้ผู้พัฒนาตรวจ') + ' ===');
 }
 
 /**
