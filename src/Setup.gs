@@ -270,6 +270,53 @@ function migrateConsolidateWorkflowSteps4And6() {
 }
 
 /**
+ * 2026-12-15 — BUG FIX "แยกการบันทึกขั้นตอนที่ 7 และขั้นตอนที่ 8": เพิ่ม state s9_4_1/s9_4_2 และเส้นทาง
+ * s9_4 -> s9_4_1/s9_4_2 -> s10 ในชีตจริง แล้วปิด (ไม่ลบ) s9_4_s10_pass/s9_4_s10_fail เดิม
+ * อ่านค่าจาก WORKFLOW_STATES_SEED/WORKFLOW_TRANSITIONS_SEED ตรงๆ ไม่เขียนซ้ำ ไม่แตะชีต Works/StatusHistory เลย
+ * (งานที่จบรอบ 2 ไปแล้วคงสถานะเดิมตามที่ผู้ใช้ยืนยัน) รันซ้ำได้ ต้อง deploy โค้ดรอบนี้ก่อนรัน
+ */
+function migrateSeparateSecondRoundResultStep() {
+  var ss = getSpreadsheet_();
+  var statesSheet = ss.getSheetByName(SHEET.WORKFLOW_STATES);
+  var transSheet = ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS);
+  var haveState = {}, haveTrans = {};
+  readSheetAsObjects_(statesSheet).forEach(function (s) { haveState[s.station_key] = true; });
+  readSheetAsObjects_(transSheet).forEach(function (t) { haveTrans[t.transition_id] = true; });
+
+  var added = [];
+  WORKFLOW_STATES_SEED.forEach(function (st) {
+    if (['s9_4_1', 's9_4_2'].indexOf(st.key) === -1 || haveState[st.key]) return;
+    appendRowByHeader_(statesSheet, SHEET_HEADERS[SHEET.WORKFLOW_STATES], {
+      station_key: st.key, station_order: st.order, station_name: st.name, org: st.org,
+      standard_days: st.days, public_status: st.pub, receive_role: '', approve_role: '', notify_method: '', active: true,
+      public_hint: st.hint || '',
+    });
+    added.push('state ' + st.key);
+  });
+  WORKFLOW_TRANSITIONS_SEED.forEach(function (t) {
+    if (['s9_4_s9_4_1', 's9_4_s9_4_2', 's9_4_1_s10', 's9_4_2_s10'].indexOf(t.id) === -1 || haveTrans[t.id]) return;
+    appendRowByHeader_(transSheet, SHEET_HEADERS[SHEET.WORKFLOW_TRANSITIONS], {
+      transition_id: t.id, from_state: t.from, to_state: t.to, button_label: t.label,
+      requires_note: t.note, result_value: t.result, active: true,
+    });
+    added.push('transition ' + t.id);
+  });
+  // ปิดเส้นทางเดิมหลังเพิ่มของใหม่ครบแล้วเท่านั้น กันช่วงที่ s9_4 ไม่มีทางออกถ้าฟังก์ชันหยุดกลางคัน
+  ['s9_4_s10_pass', 's9_4_s10_fail'].forEach(function (id) {
+    if (haveTrans[id]) updateSheetRowByKey_(transSheet, 'transition_id', id, { active: false });
+  });
+
+  // อ่านกลับจากชีตจริงเพื่อยืนยันผล
+  SpreadsheetApp.flush();
+  var activeIds = readSheetAsObjects_(transSheet).filter(function (t) {
+    return t.active && ['s9_4', 's9_4_1', 's9_4_2'].indexOf(t.from_state) !== -1;
+  }).map(function (t) { return t.transition_id; });
+  Logger.log('เพิ่ม: ' + (added.length ? added.join(', ') : '(ไม่มี — มีอยู่แล้ว)'));
+  Logger.log('เส้นทางที่เปิดใช้จาก s9_4/s9_4_1/s9_4_2 (ต้องมี 4): ' + activeIds.join(', '));
+  Logger.log('=== ' + (activeIds.length === 4 ? 'สำเร็จ' : 'ผิดปกติ — ส่ง log นี้ให้ผู้พัฒนาตรวจ') + ' ===');
+}
+
+/**
  * ตั้งค่า Settings.web_app_base_url ให้อัตโนมัติจาก URL ของ Web App ที่ deploy อยู่ตอนนี้ (ScriptApp.getService().getUrl())
  * แก้ปัญหา QR ไม่มี URL เต็ม (กล้องอ่านได้แค่ "t=XXXXXXXX" เป็นข้อความค้นหา ไม่ใช่ลิงก์) — รันครั้งเดียวจาก Editor
  * หลังรันแล้ว QR เก่าที่พิมพ์ไปแล้วยังผิดอยู่ (qr_token เดิมไม่เปลี่ยน) ต้องพิมพ์ใหม่ทีละใบ (ปุ่ม "พิมพ์ QR ใหม่")
@@ -696,6 +743,14 @@ function migrateDisableSecondRoundFailOption() {
  */
 function migrateEnableSecondRoundFailOption() {
   var ss = getSpreadsheet_();
+  // 2026-12-15 — หลังรัน migrateSeparateSecondRoundResultStep() แล้ว ห้ามเปิด s9_4_s10_fail กลับมา (จะมีตัวเลือกซ้ำ
+  // และข้ามขั้นตอนที่ 8 อีก)
+  var separated = readSheetAsObjects_(ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS))
+    .some(function (t) { return t.transition_id === 's9_4_s9_4_2'; });
+  if (separated) {
+    Logger.log('ข้าม — ใช้เส้นทางใหม่ s9_4 -> s9_4_1/s9_4_2 -> s10 แล้ว ไม่ต้องรันฟังก์ชันนี้อีก');
+    return;
+  }
   var sheet = ss.getSheetByName(SHEET.WORKFLOW_TRANSITIONS);
   var headers = SHEET_HEADERS[SHEET.WORKFLOW_TRANSITIONS];
   var idCol = headers.indexOf('transition_id') + 1;

@@ -1986,7 +1986,10 @@ function renderStaffWorkflowGrid_(ss, work, history, stationsMap, data, user, ba
 // ครบ แค่ไม่โผล่เป็นแถวแยกตามที่ระบุ PART P "ห้ามนำขั้นตอนย่อยของข้อ 4-7 กลับมาแสดง" — ประวัติการแก้ไข (ถ้ามี) ของ
 // สถานีที่ถูกยุบ ถูกรวมเข้ากับไอคอนประวัติของสถานีที่เหลือในกลุ่มเดียวกันแทน ดู COLLAPSED_SUBSTEP_AUDIT_MERGE_ ด้านล่าง)
 var COLLAPSED_SUBSTEP_KEYS_ = { s8_2: true, s8_3: true, s8_4: true, s9_1: true, s9_2: true, s9_3: true };
-var COLLAPSED_SUBSTEP_AUDIT_MERGE_ = { s8_1: ['s8_2', 's8_3', 's8_4'], s8_6: ['s9_1', 's9_2', 's9_3'] };
+var COLLAPSED_SUBSTEP_AUDIT_MERGE_ = { s8_1: ['s8_2', 's8_3', 's8_4'], s8_6: ['s9_1', 's9_2', 's9_3'], s9_4: ['s9_4_1', 's9_4_2'] };
+// 2026-12-15 — state ผลรอบ 2 (รอแจ้งผลหน่วยงาน) ไม่มีแถวของตัวเอง แม้เป็นสถานีปัจจุบัน: ผลแสดงที่แถว s9_4 (ขั้นตอนที่ 7)
+// ส่วนช่องกรอกการแจ้งผลอยู่ที่แถว n=10 (ขั้นตอนที่ 8) — แบบเดียวกับ s7_1/s7_4 ของรอบแรก
+var SECOND_ROUND_RESULT_KEYS_ = { s9_4_1: true, s9_4_2: true };
 
 function buildStep89StationRows_(work, model, user, baseUrl, returnTo, stepPrevValues) {
   var rows = [];
@@ -1998,6 +2001,7 @@ function buildStep89StationRows_(work, model, user, baseUrl, returnTo, stepPrevV
     var stations = model.allStations
       .filter(function (s) {
         if (parentStepOrder_(s.station_order) !== String(n)) return false;
+        if (SECOND_ROUND_RESULT_KEYS_[s.station_key]) return false;
         if (!COLLAPSED_SUBSTEP_KEYS_[s.station_key]) return true;
         return s.station_key === model.currentKey;
       })
@@ -2058,7 +2062,8 @@ function buildStep89StationRows_(work, model, user, baseUrl, returnTo, stepPrevV
       // ในระบบนี้แม้แต่ขั้นตอนที่ 3 เอง ข้อ "ห้ามสร้าง Save Handler ซ้ำโดยไม่จำเป็น")
       var handled94 = false;
       if (s.station_key === 's9_4') {
-        var hubResolved94 = model.hubResolutionByFromStation['s9_4'];
+        // 2026-12-15 — ถ้างานกลับมาอยู่ที่ s9_4 อีก (Admin ย้อนสถานะ) ต้องเปิดฟอร์มให้ตัดสินใหม่ ไม่ใช่โชว์ผลเดิมเป็น done
+        var hubResolved94 = model.currentKey === 's9_4' ? null : model.hubResolutionByFromStation['s9_4'];
         if (hubResolved94) {
           handled94 = true;
           state = 'done';
@@ -2066,12 +2071,12 @@ function buildStep89StationRows_(work, model, user, baseUrl, returnTo, stepPrevV
           var editPanelId94 = 'swft-eval-editpanel-' + hubResolved94.historyId;
           var editBtnId94 = 'swft-eval-editbtn-' + hubResolved94.historyId;
           var dateDisplayText94 = isoVal94 ? formatDateDDMMYYYYBuddhist_(hubResolved94.enteredAt) : '—';
-          // 2026-12-09 — สิทธิ์แก้ไขของแถวนี้ต้องเช็คกับ org ของสถานีปลายทางจริง (hubResolved94.toStation='s10',
+          // 2026-12-09 — สิทธิ์แก้ไขของแถวนี้ต้องเช็คกับ org ของสถานีปลายทางจริง (hubResolved94.toStation=s9_4_1/s9_4_2 หรือ s10 ในงานเก่า,
           // org='สนง เขต') ไม่ใช่ org ของ s9_4 เอง ('เลขา' — canEditThis ตัวนอกคำนวณมาจาก s9_4 โดยตรง ใช้ผิด
           // จุดจะทำให้ปุ่มแก้ไขขึ้น/หายไม่ตรงกับสิทธิ์จริงฝั่ง server — performEditStepDate_ (Actions.gs) เช็ค
           // resolveResponsibleOrg_(stationsMap[historyRow.to_station], work) ของ to_station จริงเสมอ)
-          var s10Def94 = model.allStations.filter(function (x) { return x.station_key === 's10'; })[0];
-          var canEditThis94 = model.isAdmin || (s10Def94 && user.organization === resolveResponsibleOrg_(s10Def94, work));
+          var targetDef94 = model.allStations.filter(function (x) { return x.station_key === hubResolved94.toStation; })[0];
+          var canEditThis94 = model.isAdmin || (targetDef94 && user.organization === resolveResponsibleOrg_(targetDef94, work));
           // ปุ่มแก้ไข + พาเนลแบบ Floating Popover เดียวกับขั้นตอนที่ 3 เป๊ะ (data-popover-target/-anchor,
           // SWFT_INSPECT_POPOVER_SCRIPT_ เดิม — ไม่ใช่ data-wf-toggle/.wtbl-panel แบบสถานีอื่นในกลุ่ม [8,9] นี้
           // ตามข้อ 3 "ใช้ Component เดียวกับขั้นตอนหลักที่ 3") ไม่มีปุ่ม "บันทึก" ของตัวเอง (แก้ไขค่าที่มีอยู่แล้ว
@@ -2397,12 +2402,12 @@ function renderStaffWorkflowRowsTable_(ss, work, history, stationsMap, data, use
     // ใดๆ เลย (ยิงตามสถานะคงเดิม) แค่ย้ายจุด render ช่องกรอกมาที่นี่ตามที่ยืนยัน กรณี "แก้ไข 2/6 เดือน" ปลายทางคือ
     // s8_1 (main step 8) ดู override ที่ buildStep89StationRows_ แทน (ไม่ใช่แถวนี้)
     //
-    // เพิ่ม s9_4 (ข้อ 11 ของ requirement — Root Cause เดียวกัน พบที่ "ผลการพิจารณาครั้งที่ 2" ด้วยจริง): s9_4
-    // (org='เลขา') เมื่อ arrive แล้วมีข้อมูลจริงของตัวเอง (ดู buildStep89StationRows_ — ตอนนี้โชว์ 'done' ทันที
-    // ตาม fix ข้างบนแล้ว) ส่วน transition ถัดไป (s9_4_s10_pass, ตัดสินผลรอบ 2 จริง) org ปลายทาง='สนง เขต' ต่างจาก
-    // 'เลขา' เหมือน s7_1/s7_4->s10 เป๊ะ จึงต้อง render ที่นี่เช่นกัน ไม่งั้นฟอร์มตัดสินผลรอบ 2 จะหายไปทั้งหมด
+    // 2026-12-15 — BUG FIX "ขั้นตอนที่ 8 แสดง Radio ผ่าน/ไม่ผ่าน (รอบ 2) ซ้ำกับขั้นตอนที่ 7": เดิมเงื่อนไขนี้รวม s9_4 ไว้ด้วย
+    // (ตั้งแต่ 2026-12-01 ตอนที่แถว s9_4 เองยังไม่มีฟอร์มตัดสินผล) แต่ตั้งแต่ 2026-12-09 ฟอร์มนั้นอยู่ที่แถว s9_4 ใน
+    // buildStep89StationRows_ แล้ว จึงต้องไม่เปิดแถว n=10 ที่ s9_4 อีก ไม่งั้นฟอร์มเดียวกัน render ซ้ำ 2 แถว
+    // ขั้นตอนที่ 8 เปิดให้กรอกหลังบันทึกผลรอบ 2 แล้วเท่านั้น (s9_4_1/s9_4_2) เป็นการบันทึกแยกคนละครั้งกับขั้นตอนที่ 7
     else if (n === 10 && (work.current_station_key === 's7_1' || work.current_station_key === 's7_4' ||
-        work.current_station_key === 's9_4')) state = 'current';
+        SECOND_ROUND_RESULT_KEYS_[work.current_station_key])) state = 'current';
     else state = 'pending';
 
     var rep = null;
