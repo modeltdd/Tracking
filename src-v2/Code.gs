@@ -402,7 +402,10 @@ function doPost(e) {
       return renderStaffPage_('จัดชุดคณะกรรมการ',
         renderCommitteeSetFormBody_(ss, editCs, editCsAssigned, baseUrl, csResult.errors, csPrevValues), user, 'admin', baseUrl);
     }
-    return renderStaffPage_('จัดชุดคณะกรรมการ', renderCommitteeSetListBody_(ss, listCommitteeSetsSorted_(ss), baseUrl), user, 'admin', baseUrl);
+    // อยู่หน้าฟอร์มเดิมพร้อมข้อมูลที่อ่านกลับจากชีตจริง ให้เห็นรายชื่อ/จำนวนที่บันทึกแล้วทันที
+    return renderStaffPage_('จัดชุดคณะกรรมการ',
+      renderCommitteeSetFormBody_(ss, findCommitteeSetById_(ss, csResult.committee_set_id),
+        findAssignmentsBySetGroupedByRole_(ss, csResult.committee_set_id), baseUrl, [], null, 'บันทึกชุดคณะกรรมการสำเร็จ'), user, 'admin', baseUrl);
   }
 
   if (formAction === 'admin_station_save' || formAction === 'admin_user_save' || formAction === 'admin_master_save') {

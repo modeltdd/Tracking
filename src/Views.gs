@@ -5167,7 +5167,7 @@ function renderCommitteeMemberFormBody_(record, baseUrl, errors, prevValues) {
 
 /* ===== Admin: จัดชุดคณะกรรมการ (CommitteeSet + CommitteeAssignment) — 2026-11-17 รอบ 2 ===== */
 
-/** ตาราง CommitteeSet ทั้งหมด พร้อมสถานะผ่าน/ไม่ผ่านเกณฑ์ cardinality (สเปคข้อ 5) ให้ Admin ไล่แก้ได้ง่าย */
+/** ตาราง CommitteeSet ทั้งหมด พร้อมจำนวนรายชื่อจริงต่อบทบาท (2026-12-17 — แทนป้ายผ่าน/ไม่ผ่านเกณฑ์ขั้นต่ำที่ยกเลิกแล้ว) */
 function renderCommitteeSetListBody_(ss, sets, baseUrl) {
   var positions = getActiveMasterRows_(ss, SHEET.MASTER_POSITIONS);
   var positionNameByCode = {}; positions.forEach(function (p) { positionNameByCode[p.position_code] = p.position_name; });
@@ -5175,155 +5175,214 @@ function renderCommitteeSetListBody_(ss, sets, baseUrl) {
   var specialtyNameByCode = {}; specialties.forEach(function (s) { specialtyNameByCode[s.specialty_code] = s.specialty_name; });
 
   var rowsHtml = sets.map(function (s) {
-    var assignedByRole = {};
     var grouped = findAssignmentsBySetGroupedByRole_(ss, s.committee_set_id);
-    ROLE_CODES_.forEach(function (role) { assignedByRole[role] = (grouped[role] || []).map(function (a) { return a.member_id; }); });
-    var cardinalityErrors = validateCommitteeSetCardinality_(assignedByRole);
-    var statusHtml = cardinalityErrors.length
-      ? '<span class="tag-danger" title="' + escapeHtml_(cardinalityErrors.join(' / ')) + '">ไม่ผ่านเกณฑ์</span>'
-      : '<span class="tag-ok">ผ่านเกณฑ์</span>';
+    var countHtml = ROLE_CODES_.map(function (role) { return escapeHtml_(ROLE_CODE_DISPLAY_TH_[role]) + ' ' + (grouped[role] || []).length; }).join(' · ');
     return '<tr><td>' + escapeHtml_(positionNameByCode[s.position_id] || s.position_id) + '</td>' +
       '<td>' + escapeHtml_(specialtyNameByCode[s.specialty_id] || s.specialty_id || '-') + '</td>' +
       '<td>' + escapeHtml_(s.team_code) + '</td><td>' + escapeHtml_(s.team_name) + '</td>' +
-      '<td>' + statusHtml + '</td><td>' + (s.active ? 'เปิด' : 'ปิด') + '</td>' +
+      '<td>' + countHtml + '</td><td>' + (s.active ? 'เปิด' : 'ปิด') + '</td>' +
       '<td><a target="_top" href="' + baseUrl + '?page=admin&tab=committee_set_form&id=' + encodeURIComponent(s.committee_set_id) + '">แก้ไข</a></td></tr>';
   }).join('');
 
   return '' + renderAdminTabs_('committee_sets', baseUrl) +
     '<p><a target="_top" class="btn-action btn-action-primary" href="' + baseUrl + '?page=admin&tab=committee_set_form">+ สร้างชุดใหม่</a></p>' +
     '<section class="metric-card"><div class="table-scroll"><table class="admin-table">' +
-    '<thead><tr><th>ตำแหน่ง</th><th>ด้าน/สาขา</th><th>รหัสทีม</th><th>ชื่อทีม</th><th>เกณฑ์</th><th>สถานะ</th><th></th></tr></thead>' +
+    '<thead><tr><th>ตำแหน่ง</th><th>ด้าน/สาขา</th><th>รหัสทีม</th><th>ชื่อทีม</th><th>จำนวนรายชื่อ (คน)</th><th>สถานะ</th><th></th></tr></thead>' +
     '<tbody>' + (rowsHtml || '<tr><td colspan="7" class="empty">ยังไม่มีรายการ</td></tr>') + '</tbody></table></div></section>';
 }
 
-/** 1 แถวคนในฟอร์มชุดคณะกรรมการ (ใช้ทั้ง render ตอนโหลดหน้า และ clone ด้วย JS ตอนกด "+ เพิ่ม") */
-function renderCommitteeSetMemberRowHtml_(roleCode, memberId, memberLabel) {
+/** ไอคอนบทบาท/ถังขยะ (inline SVG เส้นบาง ใช้สีจาก currentColor) */
+var CS_ICON_PATHS_ = {
+  CHAIRMAN: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1L3.2 9.4l6.1-.8z"/>',
+  MEMBER: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-6 6.5-6s6.5 2.4 6.5 6"/><path d="M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.6c2.2.8 3.5 2.8 3.5 5.4"/>',
+  SECRETARY: '<path d="M4 20l1-4L16 5l3 3L8 19z"/><path d="M13.5 7.5l3 3"/>',
+  ASSISTANT_SECRETARY: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/>',
+  TRASH: '<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13M10 11v5M14 11v5"/>',
+};
+function csIcon_(key) {
+  return '<svg class="cs-icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + CS_ICON_PATHS_[key] + '</svg>';
+}
+
+/** 1 รายชื่อแบบอ่านอย่างเดียว — ใช้ทั้ง render ตอนโหลดหน้า และเป็น <template> ให้ JS clone ตอนเลือกบุคคลเพิ่ม
+ *  (ลำดับใช้ CSS counter จึงเรียงใหม่เองเมื่อลบ) person = { name, meta } */
+function renderCommitteeSetMemberRowHtml_(roleCode, memberId, person) {
   return '<div class="cs-member-row">' +
-    '<input type="hidden" name="member_ids_' + roleCode + '[]" value="' + escapeHtml_(memberId || '') + '" class="cs-member-id">' +
-    '<input class="input cs-member-search" placeholder="ค้นหาชื่อ/ตำแหน่งงาน/หน่วยงาน" value="' + escapeHtml_(memberLabel || '') + '" autocomplete="off">' +
-    '<div class="cs-member-suggest"></div>' +
-    '<button type="button" class="btn-remove-row" onclick="this.closest(\'.cs-member-row\').remove()">ลบ</button>' +
+    '<input type="hidden" name="' + (roleCode ? 'member_ids_' + roleCode + '[]' : '') + '" value="' + escapeHtml_(memberId || '') + '" class="cs-member-id">' +
+    '<span class="cs-name">' + escapeHtml_(person.name) + '</span><span class="cs-meta">' + escapeHtml_(person.meta) + '</span>' +
+    '<button type="button" class="cs-remove" title="นำรายชื่อออก" aria-label="นำรายชื่อออก">' + csIcon_('TRASH') + '</button>' +
     '</div>';
 }
 
 /**
- * ฟอร์มสร้าง/แก้ไขชุดคณะกรรมการเต็มรูปแบบ (สเปคข้อ 8-14) — ประธาน(1คน)/กรรมการ(3+)/เลขา(1คน)/ผู้ช่วยเลขา(2+)
- * เพิ่ม/ลบแถวได้ไม่จำกัดด้วย vanilla JS ล้วน (ไม่มี AJAX ในระบบนี้ ตามธรรมเนียมเดิม) ค้นหาบุคคลจาก
- * COMMITTEE_MEMBER_LOOKUP_ ที่ฝังเป็น JSON ครั้งเดียวตอนโหลดหน้า (เหมือน REG_ORG_LOOKUP_ เดิม) validate
- * cardinality ฝั่ง server เท่านั้น (performCommitteeSetSave_) ฝั่ง client ไม่บล็อก submit (แค่ช่วยกรอก)
+ * ฟอร์มสร้าง/แก้ไขชุดคณะกรรมการ (2026-12-17 — ปรับเป็น Compact Role List, ยกเลิกจำนวนขั้นต่ำ) ค้นหาบุคคลจาก
+ * COMMITTEE_MEMBER_LOOKUP_ ที่ฝังเป็น JSON ครั้งเดียวตอนโหลดหน้า (ไม่มี AJAX) เลือกได้เฉพาะ member_id จริง
+ * validate ทั้งหมดอยู่ฝั่ง server (performCommitteeSetSave_)
  */
-function renderCommitteeSetFormBody_(ss, record, assignedByRoleExisting, baseUrl, errors, prevValues) {
+function renderCommitteeSetFormBody_(ss, record, assignedByRoleExisting, baseUrl, errors, prevValues, successMessage) {
   var isNew = !record;
   var v = function (key) {
     if (prevValues && key in prevValues) return prevValues[key];
     return record ? record[key] : '';
   };
-  var errorHtml = (errors && errors.length)
+  var bannerHtml = (errors && errors.length)
     ? '<div class="error-banner"><ul>' + errors.map(function (m) { return '<li>' + escapeHtml_(m) + '</li>'; }).join('') + '</ul></div>'
-    : '';
+    : (successMessage ? '<div class="success-banner">&#10003; ' + escapeHtml_(successMessage) + '</div>' : '');
   var activeChecked = (prevValues && 'active' in prevValues) ? (prevValues.active === true || prevValues.active === '1') : (record ? !!record.active : true);
+  var toJson = function (value) { return JSON.stringify(value).replace(/</g, '\\u003c'); };
 
   var positions = getActiveMasterRows_(ss, SHEET.MASTER_POSITIONS).sort(function (a, b) { return Number(a.sort_order || 0) - Number(b.sort_order || 0); });
+  var selectedPosition = String(v('position_id') || '');
+  // ตำแหน่งเดิมของชุดที่ถูกปิดใช้งานใน Master ไปแล้ว ยังต้องแสดงและคงค่าไว้
+  if (selectedPosition && !positions.some(function (p) { return String(p.position_code) === selectedPosition; })) {
+    positions.push({ position_code: selectedPosition, position_name: selectedPosition });
+  }
   var positionOptions = positions.map(function (p) {
-    var sel = v('position_id') === p.position_code ? ' selected' : '';
+    var sel = selectedPosition === String(p.position_code) ? ' selected' : '';
     return '<option value="' + escapeHtml_(p.position_code) + '"' + sel + '>' + escapeHtml_(p.position_name) + '</option>';
   }).join('');
 
-  var specialties = getActiveMasterRows_(ss, SHEET.MASTER_SPECIALTIES);
   var specialtiesByPosition = {};
-  specialties.forEach(function (s) { (specialtiesByPosition[s.position_code] = specialtiesByPosition[s.position_code] || []).push({ code: s.specialty_code, name: s.specialty_name }); });
+  getActiveMasterRows_(ss, SHEET.MASTER_SPECIALTIES).forEach(function (s) {
+    (specialtiesByPosition[s.position_code] = specialtiesByPosition[s.position_code] || []).push({ code: s.specialty_code, name: s.specialty_name });
+  });
 
-  var members = searchCommitteeMembers_(ss, '');
-  var memberLookup = members.map(function (m) {
-    return { id: m.member_id, label: m.fullName + (m.jobTitle || m.organization ? ' — ' + [m.jobTitle, m.organization].filter(Boolean).join(', ') : ''), search: (m.fullName + ' ' + m.jobTitle + ' ' + m.organization).toLowerCase() };
+  var personById = {}; // รวมคนที่ปิดใช้งานด้วย — คนเดิมในชุดต้องแสดงชื่อได้เสมอ
+  var memberSheet = ss.getSheetByName(SHEET.COMMITTEE_MEMBER);
+  if (memberSheet) {
+    readSheetAsObjects_(memberSheet).forEach(function (m) {
+      personById[m.member_id] = { name: committeeMemberFullName_(m), meta: [m.job_title, m.organization].filter(Boolean).join(' · ') };
+    });
+  }
+  var memberLookup = searchCommitteeMembers_(ss, '').map(function (m) {
+    var person = personById[m.member_id];
+    return { id: m.member_id, name: person.name, meta: person.meta, search: (person.name + ' ' + person.meta).toLowerCase() };
   });
 
   var roleSectionsHtml = ROLE_CODES_.map(function (role) {
-    var existingRows = (assignedByRoleExisting && assignedByRoleExisting[role]) || [];
-    var prevIds = prevValues && prevValues['member_ids_' + role];
-    var rowsHtml;
-    if (prevIds) {
-      rowsHtml = (Array.isArray(prevIds) ? prevIds : [prevIds]).map(function (id) {
-        var found = memberLookup.filter(function (m) { return m.id === id; })[0];
-        return renderCommitteeSetMemberRowHtml_(role, id, found ? found.label : id);
-      }).join('');
-    } else {
-      rowsHtml = existingRows.map(function (a) {
-        var label = a.member ? committeeMemberFullName_(a.member) + (a.member.job_title || a.member.organization ? ' — ' + [a.member.job_title, a.member.organization].filter(Boolean).join(', ') : '') : a.member_id;
-        return renderCommitteeSetMemberRowHtml_(role, a.member_id, label);
-      }).join('');
-    }
-    var minLabel = ROLE_CODE_EXACT_[role] ? ('ครบ ' + ROLE_CODE_MIN_[role] + ' คน') : ('อย่างน้อย ' + ROLE_CODE_MIN_[role] + ' คน');
-    return '<div class="cs-role-section">' +
-      '<div class="cs-role-title">' + escapeHtml_(ROLE_CODE_DISPLAY_TH_[role]) + ' <span class="hint-inline">(' + minLabel + ')</span></div>' +
-      '<div class="cs-member-rows" id="cs-rows-' + role + '">' + rowsHtml + '</div>' +
-      '<button type="button" class="btn-action" onclick="csAddMemberRow(\'' + role + '\')">+ เพิ่ม' + escapeHtml_(ROLE_CODE_DISPLAY_TH_[role]) + '</button>' +
-      '</div>';
+    var ids = (prevValues && prevValues['member_ids_' + role]) ||
+      ((assignedByRoleExisting && assignedByRoleExisting[role]) || []).map(function (a) { return a.member_id; });
+    var label = escapeHtml_(ROLE_CODE_DISPLAY_TH_[role]);
+    return '<section class="cs-role" data-role="' + role + '" data-label="' + label + '" data-max="' + ROLE_CODE_MAX_[role] + '">' +
+      '<div class="cs-role-head">' + csIcon_(role) + '<span class="cs-role-title">' + label + '</span>' +
+      '<span class="cs-role-count">(' + ids.length + ' คน)</span>' +
+      '<button type="button" class="cs-add" aria-label="เพิ่ม' + label + '">+ เพิ่ม</button></div>' +
+      '<div class="cs-search" hidden><div class="cs-search-bar">' +
+      '<input class="input" type="text" placeholder="ค้นหาชื่อ นามสกุล ตำแหน่ง หรือหน่วยงาน" aria-label="ค้นหา' + label + '" autocomplete="off">' +
+      '<button type="button" class="cs-search-close">ปิด</button></div><div class="cs-member-suggest"></div></div>' +
+      '<div class="cs-member-rows" id="cs-rows-' + role + '">' + ids.map(function (id) {
+        return renderCommitteeSetMemberRowHtml_(role, id, personById[id] || { name: id, meta: 'ไม่พบข้อมูลบุคคลในฐานข้อมูลกรรมการ' });
+      }).join('') + '</div>' +
+      '<div class="cs-empty"' + (ids.length ? ' hidden' : '') + '>ยังไม่ได้ระบุรายชื่อ</div>' +
+      '</section>';
   }).join('');
 
-  return errorHtml +
-    '<div class="pub-subheader">จัดชุดคณะกรรมการ</div>' +
-    '<form method="post" target="_top" action="' + baseUrl + '" class="reg-form" id="cs-form">' +
+  return bannerHtml +
+    '<form method="post" target="_top" action="' + baseUrl + '" class="cs-form" id="cs-form">' +
     '<input type="hidden" name="form_action" value="committee_set_save">' +
     '<input type="hidden" name="committee_set_id" value="' + escapeHtml_(isNew ? '' : record.committee_set_id) + '">' +
-    '<div class="field"><label>ตำแหน่ง</label><select class="input" name="position_id" id="cs-position" onchange="csUpdateSpecialtyOptions()">' +
+    '<div class="cs-head"><h2>จัดชุดคณะกรรมการ</h2>' +
+    '<label class="cs-active"><input type="checkbox" name="active" value="1"' + (activeChecked ? ' checked' : '') + '> เปิดใช้งาน</label></div>' +
+    '<div class="cs-grid cs-grid-even">' +
+    '<div class="field"><label for="cs-position">ตำแหน่ง</label><select class="input" name="position_id" id="cs-position" onchange="csUpdateSpecialtyOptions()">' +
     '<option value="">-- เลือกตำแหน่ง --</option>' + positionOptions + '</select></div>' +
-    '<div class="field"><label>ด้าน/สาขา</label><select class="input" name="specialty_id" id="cs-specialty"></select></div>' +
-    '<div class="field-row">' +
-    '<div class="field"><label>รหัสทีม (team_code)</label><input class="input" name="team_code" value="' + escapeHtml_(v('team_code')) + '" placeholder="เช่น 1.1"></div>' +
-    '<div class="field"><label>ชื่อทีม (team_name)</label><input class="input" name="team_name" value="' + escapeHtml_(v('team_name')) + '"></div>' +
+    '<div class="field"><label for="cs-specialty">ด้าน/สาขา</label><select class="input" name="specialty_id" id="cs-specialty"></select></div>' +
+    '</div><div class="cs-grid cs-grid-team">' +
+    '<div class="field"><label for="cs-team-code">รหัสทีม</label><input class="input" name="team_code" id="cs-team-code" value="' + escapeHtml_(v('team_code')) + '" placeholder="เช่น 1.1"></div>' +
+    '<div class="field"><label for="cs-team-name">ชื่อทีม</label><input class="input" name="team_name" id="cs-team-name" value="' + escapeHtml_(v('team_name')) + '"></div>' +
     '</div>' +
-    '<label class="checkbox-row"><input type="checkbox" name="active" value="1"' + (activeChecked ? ' checked' : '') + '> เปิดใช้งานชุดนี้</label>' +
     roleSectionsHtml +
-    '<button class="btn-primary" type="submit">บันทึกชุดคณะกรรมการ</button>' +
+    '<div class="cs-actions"><a target="_top" class="cs-cancel" href="' + baseUrl + '?page=admin&tab=committee_sets">ยกเลิก</a>' +
+    '<button class="cs-save" type="submit">บันทึกชุดคณะกรรมการ</button></div>' +
     '</form>' +
-    '<p><a target="_top" href="' + baseUrl + '?page=admin&tab=committee_sets">&larr; ยกเลิก / กลับรายการ</a></p>' +
+    '<template id="cs-row-template">' + renderCommitteeSetMemberRowHtml_('', '', { name: '', meta: '' }) + '</template>' +
     '<script>' +
-    'var COMMITTEE_MEMBER_LOOKUP_ = ' + JSON.stringify(memberLookup) + ';' +
-    'var CS_SPECIALTIES_BY_POSITION_ = ' + JSON.stringify(specialtiesByPosition) + ';' +
-    'var CS_SELECTED_SPECIALTY_ = ' + JSON.stringify(v('specialty_id') || '') + ';' +
+    'var COMMITTEE_MEMBER_LOOKUP_ = ' + toJson(memberLookup) + ';' +
+    'var CS_SPECIALTIES_BY_POSITION_ = ' + toJson(specialtiesByPosition) + ';' +
+    'var CS_SELECTED_POSITION_ = ' + toJson(selectedPosition) + ';' +
+    'var CS_SELECTED_SPECIALTY_ = ' + toJson(String(v('specialty_id') || '')) + ';' +
     COMMITTEE_SET_FORM_SCRIPT_ +
     '</script>';
 }
 
-/** JS ล้วน (ไม่มี AJAX) — dependent specialty dropdown + dynamic add/remove member row + contains-match search
- *  ต่อแถว (รองรับหลาย instance พร้อมกันในหน้าเดียว ตามสเปคข้อ 10/12 "เพิ่มได้ไม่จำกัด") */
+/** JS ล้วน (ไม่มี AJAX) — ด้าน/สาขาตามตำแหน่ง, ค้นหา/เพิ่ม/นำรายชื่อออก, จำนวนคนอัปเดตทันที, กันกดบันทึกซ้ำ */
 var COMMITTEE_SET_FORM_SCRIPT_ = '' +
   'function csUpdateSpecialtyOptions(){' +
-  'var posSel=document.getElementById("cs-position");var specSel=document.getElementById("cs-specialty");' +
-  'var list=CS_SPECIALTIES_BY_POSITION_[posSel.value]||[];' +
-  'specSel.innerHTML="<option value=\\"\\">-- ไม่มี/ไม่ระบุ --</option>"+list.map(function(s){' +
-  'return "<option value=\\""+s.code+"\\""+(s.code===CS_SELECTED_SPECIALTY_?" selected":"")+">"+s.name+"</option>";}).join("");' +
+  'var pos=document.getElementById("cs-position").value;var sel=document.getElementById("cs-specialty");' +
+  'var list=(CS_SPECIALTIES_BY_POSITION_[pos]||[]).slice();' +
+  // ค่าเดิมที่ไม่มีใน Master แล้ว (ปิดใช้งาน/ข้อความจากข้อมูลเก่า) ยังต้องคงไว้ ไม่งั้นกดบันทึกแล้วด้าน/สาขาหาย
+  'if(CS_SELECTED_SPECIALTY_&&pos===CS_SELECTED_POSITION_&&!list.some(function(s){return String(s.code)===CS_SELECTED_SPECIALTY_;}))list.push({code:CS_SELECTED_SPECIALTY_,name:CS_SELECTED_SPECIALTY_});' +
+  'sel.innerHTML="";sel.appendChild(new Option("-- ไม่มี/ไม่ระบุ --",""));' +
+  'list.forEach(function(s){var on=String(s.code)===CS_SELECTED_SPECIALTY_;sel.appendChild(new Option(s.name,s.code,on,on));});' +
   '}' +
-  'csUpdateSpecialtyOptions();' +
-  'function csAddMemberRow(role){' +
-  'var container=document.getElementById("cs-rows-"+role);' +
-  'var div=document.createElement("div");div.className="cs-member-row";' +
-  'div.innerHTML="<input type=\\"hidden\\" name=\\"member_ids_"+role+"[]\\" value=\\"\\" class=\\"cs-member-id\\">" +' +
-  '"<input class=\\"input cs-member-search\\" placeholder=\\"ค้นหาชื่อ/ตำแหน่งงาน/หน่วยงาน\\" autocomplete=\\"off\\">" +' +
-  '"<div class=\\"cs-member-suggest\\"></div>" +' +
-  '"<button type=\\"button\\" class=\\"btn-remove-row\\" onclick=\\"this.closest(\'.cs-member-row\').remove()\\">ลบ</button>";' +
-  'container.appendChild(div);csBindRow(div);' +
-  '}' +
-  'function csBindRow(row){' +
-  'var input=row.querySelector(".cs-member-search");var hidden=row.querySelector(".cs-member-id");var suggest=row.querySelector(".cs-member-suggest");' +
-  'input.addEventListener("input",function(){' +
-  'var kw=input.value.trim().toLowerCase();hidden.value="";' +
-  'if(kw.length<1){suggest.classList.remove("open");suggest.innerHTML="";return;}' +
-  'var matches=COMMITTEE_MEMBER_LOOKUP_.filter(function(m){return m.search.indexOf(kw)!==-1;}).slice(0,20);' +
-  'suggest.innerHTML=matches.length' +
-  '?matches.map(function(m){return "<div class=\\"cs-suggest-item\\" data-id=\\""+m.id+"\\" data-label=\\""+m.label.replace(/"/g,"&quot;")+"\\">"+m.label+"</div>";}).join("")' +
-  ':"<div class=\\"cs-suggest-empty\\">ไม่พบ</div>";' +
-  'suggest.classList.add("open");' +
+  'function csRefresh(){' +
+  'document.querySelectorAll(".cs-role").forEach(function(box){' +
+  'var n=box.querySelectorAll(".cs-member-row").length;var max=Number(box.getAttribute("data-max"))||0;var add=box.querySelector(".cs-add");' +
+  'box.querySelector(".cs-role-count").textContent="("+n+" คน)";' +
+  'box.querySelector(".cs-empty").hidden=n>0;' +
+  'add.disabled=max>0&&n>=max;' +
+  'add.title=add.disabled?"บทบาทนี้ระบุได้ไม่เกิน "+max+" คน":"";' +
   '});' +
-  'suggest.addEventListener("click",function(e){' +
-  'var item=e.target.closest(".cs-suggest-item");if(!item)return;' +
-  'hidden.value=item.getAttribute("data-id");input.value=item.getAttribute("data-label");' +
-  'suggest.classList.remove("open");suggest.innerHTML="";' +
-  '});' +
-  'document.addEventListener("click",function(e){if(!row.contains(e.target))suggest.classList.remove("open");});' +
   '}' +
-  'document.querySelectorAll(".cs-member-row").forEach(csBindRow);';
+  'function csCloseSearch(){' +
+  'document.querySelectorAll(".cs-search").forEach(function(s){s.hidden=true;s.querySelector("input").value="";s.querySelector(".cs-member-suggest").innerHTML="";});' +
+  '}' +
+  'function csUsedRole(id){' +
+  'var hit=Array.prototype.filter.call(document.querySelectorAll("#cs-form .cs-member-id"),function(i){return i.value===id;})[0];' +
+  'return hit?hit.closest(".cs-role").getAttribute("data-label"):"";' +
+  '}' +
+  'function csDiv(cls,text){var d=document.createElement("div");d.className=cls;d.textContent=text;return d;}' +
+  'function csRenderMatches(box){' +
+  'var words=box.querySelector(".cs-search input").value.trim().toLowerCase().split(" ").filter(Boolean);' +
+  'var out=box.querySelector(".cs-member-suggest");out.innerHTML="";' +
+  'var all=COMMITTEE_MEMBER_LOOKUP_.filter(function(m){return words.every(function(w){return m.search.indexOf(w)!==-1;});});' +
+  'all.slice(0,20).forEach(function(m){' +
+  'var used=csUsedRole(m.id);var item=document.createElement("div");item.className="cs-suggest-item"+(used?" cs-used":"");' +
+  'if(!used)item.setAttribute("data-id",m.id);' +
+  'item.appendChild(csDiv("cs-suggest-name",m.name));' +
+  'item.appendChild(csDiv("cs-suggest-meta",(m.meta||"ไม่ระบุตำแหน่ง/หน่วยงาน")+(used?" (อยู่ในชุดนี้แล้ว: "+used+")":"")));' +
+  'out.appendChild(item);' +
+  '});' +
+  'if(!all.length)out.appendChild(csDiv("cs-suggest-empty","ไม่พบรายชื่อที่ตรงกับคำค้น"));' +
+  'if(all.length>20)out.appendChild(csDiv("cs-suggest-empty","แสดง 20 จาก "+all.length+" รายชื่อ พิมพ์เพิ่มเพื่อค้นหาให้แคบลง"));' +
+  'var first=out.querySelector("[data-id]");if(first&&words.length)first.classList.add("cs-on");' +
+  '}' +
+  'function csOpenSearch(box){' +
+  'csCloseSearch();var s=box.querySelector(".cs-search");s.hidden=false;csRenderMatches(box);s.querySelector("input").focus();s.scrollIntoView({block:"nearest"});' +
+  '}' +
+  'function csPick(box,id){' +
+  'var m=COMMITTEE_MEMBER_LOOKUP_.filter(function(x){return x.id===id;})[0];if(!m||csUsedRole(id))return;' +
+  'var row=document.getElementById("cs-row-template").content.firstElementChild.cloneNode(true);' +
+  'var hidden=row.querySelector(".cs-member-id");hidden.name="member_ids_"+box.getAttribute("data-role")+"[]";hidden.value=m.id;' +
+  'row.querySelector(".cs-name").textContent=m.name;row.querySelector(".cs-meta").textContent=m.meta;' +
+  'box.querySelector(".cs-member-rows").appendChild(row);csCloseSearch();csRefresh();' +
+  '}' +
+  '(function(){' +
+  'var form=document.getElementById("cs-form");var btn=form.querySelector(".cs-save");' +
+  'form.addEventListener("click",function(e){' +
+  'var box=e.target.closest(".cs-role");if(!box)return;' +
+  'if(e.target.closest(".cs-add")){if(box.querySelector(".cs-search").hidden)csOpenSearch(box);else csCloseSearch();return;}' +
+  'if(e.target.closest(".cs-search-close")){csCloseSearch();return;}' +
+  'if(e.target.closest(".cs-remove")){e.target.closest(".cs-member-row").remove();csRefresh();if(!box.querySelector(".cs-search").hidden)csRenderMatches(box);return;}' +
+  'var item=e.target.closest("[data-id]");if(item)csPick(box,item.getAttribute("data-id"));' +
+  '});' +
+  'form.addEventListener("input",function(e){if(e.target.closest(".cs-search"))csRenderMatches(e.target.closest(".cs-role"));});' +
+  // Enter ในช่องค้นหาต้องเลือกรายชื่อ ไม่ใช่ส่งฟอร์มทั้งหน้า
+  'form.addEventListener("keydown",function(e){' +
+  'if(!e.target.closest(".cs-search"))return;var box=e.target.closest(".cs-role");' +
+  'if(e.key==="Escape"){csCloseSearch();box.querySelector(".cs-add").focus();return;}' +
+  'if(e.target.tagName!=="INPUT"||["Enter","ArrowDown","ArrowUp"].indexOf(e.key)===-1)return;' +
+  'e.preventDefault();var items=Array.prototype.slice.call(box.querySelectorAll("[data-id]"));var at=items.findIndex(function(i){return i.classList.contains("cs-on");});' +
+  'if(e.key==="Enter"){if(at>=0)csPick(box,items[at].getAttribute("data-id"));return;}' +
+  'if(!items.length)return;if(at>=0)items[at].classList.remove("cs-on");' +
+  'at=e.key==="ArrowDown"?Math.min(at+1,items.length-1):Math.max(at-1,0);items[at].classList.add("cs-on");items[at].scrollIntoView({block:"nearest"});' +
+  '});' +
+  'document.addEventListener("click",function(e){if(document.contains(e.target)&&!e.target.closest(".cs-role"))csCloseSearch();});' +
+  // กันกดบันทึกซ้ำระหว่างรอ server
+  'form.addEventListener("submit",function(e){if(btn.disabled){e.preventDefault();return;}btn.disabled=true;btn.textContent="กำลังบันทึก...";});' +
+  'window.addEventListener("pageshow",function(){btn.disabled=false;btn.textContent="บันทึกชุดคณะกรรมการ";});' +
+  'csUpdateSpecialtyOptions();csRefresh();' +
+  '})();';
 
 /** ตารางผู้ใช้งานทั้งหมด + ลิงก์แก้ไข */
 function renderAdminUsersBody_(users, baseUrl) {
@@ -5598,19 +5657,50 @@ var STAFF_CSS_ = '' +
   '.org-suggest-empty{padding:12px;font-size:.82rem;color:var(--muted);text-align:center;}' +
   // Admin: จัดชุดคณะกรรมการ (2026-11-17 รอบ 2) — dynamic member row + search suggest ต่อแถว (รองรับหลาย
   // instance พร้อมกัน ต่างจาก org-suggest เดิมที่มีแค่ 1 instance ตายตัว)
-  '.cs-role-section{border-top:1px solid var(--border);padding-top:12px;margin-top:12px;}' +
-  '.cs-role-title{font-weight:700;color:var(--navy);margin-bottom:8px;}' +
   '.hint-inline{font-weight:400;color:var(--muted);font-size:.82rem;}' +
-  '.cs-member-row{position:relative;display:flex;gap:8px;align-items:center;margin-bottom:8px;}' +
-  '.cs-member-row .cs-member-search{flex:1;}' +
-  '.btn-remove-row{border:1px solid var(--danger);color:var(--danger);background:#fff;border-radius:8px;padding:8px 12px;font-size:.8rem;flex-shrink:0;}' +
-  '.cs-member-suggest{position:absolute;left:0;right:46px;top:calc(100% + 2px);z-index:30;background:#fff;' +
-  'border:1px solid var(--border);border-radius:10px;max-height:240px;overflow-y:auto;box-shadow:0 6px 18px rgba(20,30,40,.12);display:none;}' +
-  '.cs-member-suggest.open{display:block;}' +
-  '.cs-suggest-item{padding:8px 12px;font-size:.84rem;cursor:pointer;border-bottom:1px solid var(--border);}' +
-  '.cs-suggest-item:last-child{border-bottom:none;}' +
-  '.cs-suggest-item:hover{background:#eaf6f6;}' +
-  '.cs-suggest-empty{padding:10px 12px;font-size:.82rem;color:var(--muted);}' +
+  // 2026-12-17 — ฟอร์มจัดชุดคณะกรรมการแบบกระชับ (ใช้เฉพาะ #cs-form ไม่กระทบฟอร์มอื่น)
+  '.cs-form{background:#fff;border:1px solid #dce5df;border-radius:8px;padding:14px 16px;color:#1f3b54;font-family:Sarabun,sans-serif;font-size:14px;}' +
+  '.cs-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;}' +
+  '.cs-head h2{margin:0;font-size:16px;font-weight:700;color:#1f3b54;}' +
+  '.cs-active{display:inline-flex;align-items:center;gap:6px;font-size:14px;cursor:pointer;white-space:nowrap;}' +
+  '.cs-active input{width:16px;height:16px;margin:0;accent-color:#0e7c86;}' +
+  '.cs-grid{display:grid;gap:10px;margin-bottom:10px;}' +
+  '.cs-grid-even{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}' +
+  '.cs-grid-team{grid-template-columns:minmax(0,30fr) minmax(0,70fr);}' +
+  '.cs-form .field{margin:0;}.cs-form .field label{font-size:13px;}' +
+  '.cs-form .input{width:100%;height:36px;padding:0 10px;box-sizing:border-box;font-size:14px;color:#1f3b54;border-color:#dce5df;}' +
+  '.cs-icon{width:16px;height:16px;flex:none;display:block;}' +
+  '.cs-role{margin-top:10px;}' +
+  '.cs-role-head{display:flex;align-items:center;gap:6px;background:#f0f5f3;border-radius:8px;padding:4px 6px 4px 10px;}' +
+  '.cs-role-head .cs-icon{color:#0e7c86;}' +
+  '.cs-role-title{font-size:14px;font-weight:600;}.cs-role-count{font-size:13px;color:#5b6b78;}' +
+  '.cs-add,.cs-search-close{font-family:inherit;font-size:13px;font-weight:600;color:#0e7c86;background:#fff;border:1px solid #dce5df;border-radius:8px;height:28px;padding:0 10px;cursor:pointer;white-space:nowrap;}' +
+  '.cs-add{margin-left:auto;}.cs-add:hover,.cs-search-close:hover{border-color:#0e7c86;}' +
+  '.cs-add:disabled{color:#8a97a1;background:transparent;border-color:transparent;cursor:not-allowed;}' +
+  '.cs-search{padding:8px 0 4px;}.cs-search-bar{display:flex;align-items:center;gap:8px;}.cs-search-close{height:36px;}' +
+  '.cs-member-suggest{margin-top:4px;border:1px solid #dce5df;border-radius:8px;max-height:232px;overflow-y:auto;background:#fff;}' +
+  '.cs-suggest-item{padding:6px 10px;cursor:pointer;border-bottom:1px solid #dce5df;}.cs-suggest-item:last-child{border-bottom:none;}' +
+  '.cs-suggest-item:hover,.cs-suggest-item.cs-on{background:#f0f5f3;}' +
+  '.cs-suggest-item.cs-used{cursor:default;background:#fff;opacity:.6;}' +
+  '.cs-suggest-name{font-size:14px;font-weight:600;}.cs-suggest-meta{font-size:13px;color:#5b6b78;}' +
+  '.cs-suggest-empty{padding:8px 10px;font-size:13px;color:#5b6b78;}' +
+  '.cs-member-rows{counter-reset:cs-member;}' +
+  '.cs-member-row{counter-increment:cs-member;display:grid;grid-template-columns:20px minmax(150px,30%) minmax(0,1fr) 28px;align-items:center;gap:8px;min-height:38px;padding:4px 6px 4px 10px;box-sizing:border-box;border-bottom:1px solid #dce5df;}' +
+  '.cs-member-row:last-child{border-bottom:none;}' +
+  '.cs-member-row::before{content:counter(cs-member);font-size:13px;color:#5b6b78;}' +
+  '.cs-name{font-size:14px;font-weight:500;overflow-wrap:anywhere;}.cs-meta{font-size:13px;color:#5b6b78;overflow-wrap:anywhere;}' +
+  '.cs-remove{width:28px;height:28px;padding:0;display:flex;align-items:center;justify-content:center;border:none;border-radius:8px;background:transparent;color:#b23a3a;cursor:pointer;}' +
+  '.cs-remove:hover{background:#fbeeee;}' +
+  '.cs-empty{padding:8px 10px;font-size:13px;color:#5b6b78;}' +
+  '.cs-search[hidden],.cs-empty[hidden]{display:none;}' +
+  '.cs-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:12px;padding-top:12px;border-top:1px solid #dce5df;}' +
+  '.cs-cancel,.cs-save{box-sizing:border-box;height:36px;padding:0 16px;border-radius:8px;font-family:inherit;font-size:14px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;text-decoration:none;cursor:pointer;}' +
+  '.cs-cancel{border:1px solid #dce5df;color:#1f3b54;background:#fff;}.cs-save{border:1px solid #0e7c86;background:#0e7c86;color:#fff;}.cs-save:disabled{opacity:.65;cursor:wait;}' +
+  '.cs-add:focus-visible,.cs-remove:focus-visible,.cs-save:focus-visible,.cs-cancel:focus-visible,.cs-search-close:focus-visible{outline:2px solid #0e7c86;outline-offset:2px;}' +
+  '.cs-form .input:focus{outline:2px solid #0e7c86;outline-offset:-1px;}' +
+  '@media (max-width:640px){.cs-form{padding:12px;margin-bottom:68px;}.cs-grid-even{grid-template-columns:minmax(0,1fr);}' +
+  '.cs-member-row{grid-template-columns:20px minmax(0,1fr) 28px;gap:0 8px;}.cs-member-row .cs-name{grid-column:2;}' +
+  '.cs-member-row .cs-meta{grid-column:2;grid-row:2;}.cs-member-row .cs-remove{grid-column:3;grid-row:1/span 2;}.cs-save{flex:1;}}' +
   '.tag-ok{background:#e8f6ee;color:#1f7a40;border-radius:6px;padding:2px 8px;font-size:.78rem;font-weight:600;}' +
   '.tag-danger{background:#fdecec;color:var(--danger);border-radius:6px;padding:2px 8px;font-size:.78rem;font-weight:600;cursor:help;}' +
   '.tag-muted{background:#eef1f3;color:var(--muted);border-radius:6px;padding:1px 6px;font-size:.72rem;}' +

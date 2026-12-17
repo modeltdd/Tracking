@@ -10,7 +10,7 @@
  * ลำดับงาน: analyzeCommitteeSetMigration() (อ่านอย่างเดียว ตรวจ cardinality จริงกับ CommitteeRoster เดิม,
  * ไม่เขียนอะไร) -> migrateCommitteeSetsFromRoster() (รันเองเท่านั้น, สำรอง CommitteeMember/CommitteeSet/
  * CommitteeAssignment เดิมถ้ามีก่อนเขียนทับ, ล้าง+เขียนใหม่ทั้งหมด = idempotent) -> ใช้หน้า Admin ไล่แก้คณะที่ยัง
- * ไม่ผ่านเกณฑ์ cardinality (validation บังคับเฉพาะตอน Admin กด Save ชุดนั้นใหม่ — ของเดิมที่ยังไม่ถูกแก้ยังอ่านได้
+ * เกินจำนวนสูงสุดต่อบทบาท (ยกเลิกจำนวนขั้นต่ำแล้ว 2026-12-17 — ตรวจเฉพาะตอน Admin กด Save ชุดนั้นใหม่ — ของเดิมที่ยังไม่ถูกแก้ยังอ่านได้
  * ตามปกติ ตามที่ผู้ใช้ยืนยันแล้ว "ให้ Admin แก้เองทีละคนทีหลัง") + บทบาท "ไม่ระบุ" จาก CommitteeRoster เดิม (11
  * รายการ) ไม่ migrate เป็น role_code ไหนเลย (ไม่มีที่ไปใน 4 ค่าปิด) — เก็บรายชื่อไว้ให้ Admin มากำหนด role เองทีหลัง
  * ผ่าน listUnassignedRoleCandidates_() แยกหาก
@@ -20,16 +20,9 @@ var ROLE_CODES_ = ['CHAIRMAN', 'MEMBER', 'SECRETARY', 'ASSISTANT_SECRETARY'];
 var ROLE_CODE_DISPLAY_TH_ = {
   CHAIRMAN: 'ประธานกรรมการ', MEMBER: 'กรรมการ', SECRETARY: 'เลขานุการ', ASSISTANT_SECRETARY: 'ผู้ช่วยเลขานุการ',
 };
-/** เกณฑ์ขั้นต่ำต่อ role_code ต่อ 1 ชุด (สเปคข้อ 5) — true ใน EXACT = ต้องเท่ากับค่านี้เป๊ะ ไม่ใช่แค่ขั้นต่ำ */
-var ROLE_CODE_MIN_ = { CHAIRMAN: 1, MEMBER: 3, SECRETARY: 1, ASSISTANT_SECRETARY: 2 };
-var ROLE_CODE_EXACT_ = { CHAIRMAN: true, MEMBER: false, SECRETARY: true, ASSISTANT_SECRETARY: false };
-/** ข้อความแจ้งเตือนตามสเปคข้อ 5 เป๊ะ (2 ข้อความแรกยกมาจากตัวอย่างที่ผู้ใช้ให้ ที่เหลือแต่งต่อในรูปแบบเดียวกัน) */
-var ROLE_CODE_ERROR_MSG_ = {
-  CHAIRMAN: 'กรุณาระบุประธานกรรมการให้ครบ 1 คน',
-  MEMBER: 'กรุณาระบุกรรมการอย่างน้อย 3 คน',
-  SECRETARY: 'กรุณาระบุเลขานุการให้ครบ 1 คน',
-  ASSISTANT_SECRETARY: 'กรุณาระบุผู้ช่วยเลขานุการอย่างน้อย 2 คน',
-};
+/** จำนวนสูงสุดต่อ role_code ต่อ 1 ชุด (0 = ไม่จำกัด) — 2026-12-17 ยกเลิกจำนวนขั้นต่ำทุกบทบาทตามที่ผู้ใช้สั่ง เหลือเฉพาะ
+ *  เพดานเดิม การบันทึกได้ไม่ได้แปลว่าองค์ประกอบคณะครบตามหลักเกณฑ์ราชการ */
+var ROLE_CODE_MAX_ = { CHAIRMAN: 1, MEMBER: 0, SECRETARY: 1, ASSISTANT_SECRETARY: 0 };
 
 /** แยกคำนำหน้า/ชื่อ/นามสกุล จาก display_name เดิม (CommitteeRoster) — ยืนยันจากข้อมูลจริงแล้วว่ามีแค่ 3 คำนำหน้า
  *  (นาย/นาง/นางสาว) ครบทุกแถวที่ entity_type='person' (135/135 แถว, Excel COM dump 2026-11-17) entity_type=
@@ -164,39 +157,90 @@ function findAssignmentsBySetGroupedByRole_(ss, setId) {
   return grouped;
 }
 
-/** ตรวจ cardinality ตามสเปคข้อ 5 — คืน array ข้อความ error (ว่าง [] = ผ่าน) เรียกตอน Save เท่านั้น (ตามที่ผู้ใช้
- *  ยืนยันแล้วว่าของเดิมที่ยังไม่ถูกแก้ไม่ต้อง block ย้อนหลัง) assignedByRole = { role_code: [member_id, ...] } */
+/** ตรวจจำนวนสูงสุดต่อบทบาท — คืน array ข้อความ error (ว่าง [] = ผ่าน) assignedByRole = { role_code: [member_id, ...] } */
 function validateCommitteeSetCardinality_(assignedByRole) {
-  var errors = [];
-  ROLE_CODES_.forEach(function (role) {
-    var count = (assignedByRole[role] || []).length;
-    var min = ROLE_CODE_MIN_[role];
-    var ok = ROLE_CODE_EXACT_[role] ? count === min : count >= min;
-    if (!ok) errors.push(ROLE_CODE_ERROR_MSG_[role]);
+  return ROLE_CODES_.filter(function (role) {
+    return ROLE_CODE_MAX_[role] && (assignedByRole[role] || []).length > ROLE_CODE_MAX_[role];
+  }).map(function (role) {
+    return ROLE_CODE_DISPLAY_TH_[role] + 'ระบุได้ไม่เกิน ' + ROLE_CODE_MAX_[role] + ' คน';
   });
+}
+
+/**
+ * ตรวจตำแหน่ง/ด้านสาขา/รหัสทีมซ้ำ/บุคคล กับ Master Data จริง — ค่าที่ไม่ได้เปลี่ยนจากของเดิมในชีตผ่านเสมอ (ข้อมูลเก่า
+ * ที่อ้าง Master ซึ่งปิดใช้งานแล้วต้องยังแก้รายชื่อได้) ทีมซ้ำ = ตำแหน่ง+รหัสทีมเดียวกัน (committee_code เดียวกัน)
+ */
+function validateCommitteeSetReferences_(ss, setId, existing, values, allIds) {
+  if (setId && !existing) return ['ไม่พบชุดคณะกรรมการที่จะแก้ไข (' + setId + ')'];
+  var errors = [];
+  var samePosition = !!existing && String(existing.position_id) === values.position_id;
+  if (values.position_id && !samePosition && !getActiveMasterRows_(ss, SHEET.MASTER_POSITIONS).some(function (p) {
+    return String(p.position_code) === values.position_id;
+  })) errors.push('ตำแหน่งที่เลือกไม่ถูกต้อง (ไม่พบใน Master Data)');
+
+  var sameSpecialty = samePosition && String(existing.specialty_id) === values.specialty_id;
+  if (values.specialty_id && !sameSpecialty && !getActiveMasterRows_(ss, SHEET.MASTER_SPECIALTIES).some(function (s) {
+    return String(s.specialty_code) === values.specialty_id && String(s.position_code) === values.position_id;
+  })) errors.push('ด้าน/สาขาที่เลือกไม่ตรงกับตำแหน่ง');
+
+  var sameTeam = samePosition && String(existing.team_code) === values.team_code;
+  if (values.position_id && values.team_code && !sameTeam) {
+    var duplicate = listCommitteeSetsSorted_(ss).filter(function (s) {
+      if (s.committee_set_id === setId || String(s.position_id) !== values.position_id) return false;
+      // ชีตเก็บรหัสอย่าง 1.1 เป็นตัวเลข ("1.10" จะกลายเป็น 1.1) จึงต้องเทียบแบบตัวเลขด้วย
+      return typeof s.team_code === 'number' ? s.team_code === Number(values.team_code) : String(s.team_code).trim() === values.team_code;
+    })[0];
+    if (duplicate) {
+      errors.push('รหัสทีม ' + values.team_code + ' มีอยู่แล้วในตำแหน่งนี้' + (duplicate.team_name ? ' (' + duplicate.team_name + ')' : '') +
+        (duplicate.active ? '' : ' สถานะปิดใช้งาน'));
+    }
+  }
+
+  var memberSheet = ss.getSheetByName(SHEET.COMMITTEE_MEMBER);
+  var knownIds = {};
+  if (memberSheet) readSheetAsObjects_(memberSheet).forEach(function (m) { knownIds[m.member_id] = true; });
+  if (setId) {
+    var current = findAssignmentsBySetGroupedByRole_(ss, setId);
+    Object.keys(current).forEach(function (role) { current[role].forEach(function (a) { knownIds[a.member_id] = true; }); });
+  }
+  var unknown = allIds.filter(function (id) { return !knownIds[id]; });
+  if (unknown.length) errors.push('ไม่พบบุคคลในฐานข้อมูลกรรมการ: ' + unknown.join(', '));
   return errors;
 }
 
 /**
  * บันทึกชุดคณะกรรมการ 1 ชุดทั้งหมด (สเปคข้อ 8-15) — รับ e.parameter แบบ array ต่อ role (เช่น
- * member_ids_MEMBER[], member_ids_ASSISTANT_SECRETARY[] จาก dynamic rows ฝั่ง client) validate cardinality +
+ * member_ids_MEMBER[], member_ids_ASSISTANT_SECRETARY[] จาก dynamic rows ฝั่ง client) validate จำนวนสูงสุด +
  * ห้าม duplicate member_id ในชุดเดียวกันข้าม role (สเปคข้อ 6) ก่อน block save เขียนจริงด้วย diff (ไม่ลบแล้วสร้าง
  * ใหม่ทั้งหมด) เทียบ assignment เดิม active กับ desired set ใหม่ — เพิ่มที่ขาด/ปิดใช้งานที่ไม่อยู่ในชุดใหม่แล้ว
  * พร้อมเขียน AuditLog ทุกการเปลี่ยนแปลง (สเปคข้อ 16, reuse AuditLog เดิม ปล่อย work_id ว่าง)
  */
 function performCommitteeSetSave_(ss, user, e) {
+  // lock ครอบทั้งตรวจซ้ำ+เขียน กันกดบันทึกพร้อมกันแล้วได้ชุด/รหัสซ้ำ
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    var result = saveCommitteeSetLocked_(ss, user, e);
+    SpreadsheetApp.flush();
+    return result;
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function saveCommitteeSetLocked_(ss, user, e) {
   var setId = String(e.parameter.committee_set_id || '').trim();
   var values = {
     position_id: String(e.parameter.position_id || '').trim(),
     specialty_id: String(e.parameter.specialty_id || '').trim(),
     team_code: String(e.parameter.team_code || '').trim(),
     team_name: String(e.parameter.team_name || '').trim(),
-    active: e.parameter.active !== 'false',
+    active: e.parameter.active === '1', // checkbox ที่ไม่ติ๊กจะไม่ถูกส่งมาเลย (เดิมเทียบ 'false' ทำให้ปิดใช้งานไม่ได้)
   };
 
   var errors = [];
   if (!values.position_id) errors.push('กรุณาเลือกตำแหน่ง');
-  if (!values.team_code) errors.push('กรุณาระบุรหัสทีม (team_code)');
+  if (!values.team_code) errors.push('กรุณาระบุรหัสทีม');
 
   // รวบรวม member_id ที่เลือกต่อ role_code จาก dynamic rows ฝั่ง client (ชื่อ field: member_ids_{ROLE_CODE}[])
   var assignedByRole = {};
@@ -217,7 +261,8 @@ function performCommitteeSetSave_(ss, user, e) {
     errors.push('พบบุคคลซ้ำในชุดเดียวกัน: ' + (member0 ? committeeMemberFullName_(member0) : dupNames[0]));
   }
 
-  errors = errors.concat(validateCommitteeSetCardinality_(assignedByRole));
+  var existingSet = findCommitteeSetById_(ss, setId);
+  errors = errors.concat(validateCommitteeSetReferences_(ss, setId, existingSet, values, allIds), validateCommitteeSetCardinality_(assignedByRole));
   if (errors.length) return { ok: false, errors: errors, values: values, assignedByRole: assignedByRole, isNew: !setId, committee_set_id: setId };
 
   ensureSheet_(ss, SHEET.COMMITTEE_SET, SHEET_HEADERS[SHEET.COMMITTEE_SET]);
@@ -236,8 +281,10 @@ function performCommitteeSetSave_(ss, user, e) {
     appendRowByHeader_(setSheet, SHEET_HEADERS[SHEET.COMMITTEE_SET],
       Object.assign({ committee_set_id: setId, created_at: nowTs, created_by: userEmail, updated_at: nowTs, updated_by: userEmail }, values));
   } else {
-    updateRowByHeaderWhere_(setSheet, function (row) { return row.committee_set_id === setId; },
-      Object.assign({ updated_at: nowTs, updated_by: userEmail }, values));
+    // เขียนเฉพาะช่องที่เปลี่ยนจริง — กันรหัสทีมเดิมถูกแปลงชนิดข้อมูลจากการเขียนทับด้วยค่าเดียวกัน
+    var changes = { updated_at: nowTs, updated_by: userEmail };
+    Object.keys(values).forEach(function (key) { if (String(existingSet[key]) !== String(values[key])) changes[key] = values[key]; });
+    updateRowByHeaderWhere_(setSheet, function (row) { return row.committee_set_id === setId; }, changes);
   }
 
   var existingAssignments = readSheetAsObjects_(assignmentSheet).filter(function (a) { return a.active && a.committee_set_id === setId; });
@@ -250,13 +297,18 @@ function performCommitteeSetSave_(ss, user, e) {
 
   var keptKeys = {};
   ROLE_CODES_.forEach(function (role) {
-    assignedByRole[role].forEach(function (memberId, idx) {
+    var lastOrder = 0; // ต่อท้ายลำดับเดิมที่เหลืออยู่ คนที่เพิ่มใหม่จึงไม่แทรกก่อนคนเดิมหลังมีการลบ
+    assignedByRole[role].forEach(function (memberId) {
       var key = role + '||' + memberId;
       keptKeys[key] = true;
-      if (existingByRoleAndMember[key]) return; // ไม่เปลี่ยน ไม่ต้อง audit
+      if (existingByRoleAndMember[key]) { // ไม่เปลี่ยน ไม่ต้อง audit
+        lastOrder = Math.max(lastOrder, Number(existingByRoleAndMember[key].sort_order || 0));
+        return;
+      }
+      lastOrder++;
       var assignmentId = 'CA' + String(nextAssignmentNum).padStart(5, '0');
       appendRowByHeader_(assignmentSheet, SHEET_HEADERS[SHEET.COMMITTEE_ASSIGNMENT], {
-        assignment_id: assignmentId, committee_set_id: setId, member_id: memberId, role_code: role, sort_order: idx + 1,
+        assignment_id: assignmentId, committee_set_id: setId, member_id: memberId, role_code: role, sort_order: lastOrder,
         active: true, created_at: nowTs, created_by: userEmail, updated_at: nowTs, updated_by: userEmail,
       });
       nextAssignmentNum++;
@@ -631,7 +683,8 @@ function findWorkCommitteeSnapshotGrouped_(ss, workId) {
 function resolveCommitteeRosterForSuccessPage_(ss, work) {
   var roster = findWorkCommitteeSnapshotGrouped_(ss, work.work_id);
   var hasSnapshot = ROLE_CODES_.some(function (rc) { return roster[rc].length > 0; });
-  if (hasSnapshot) return { roster: roster, legacyFallback: false };
+  // งานที่ผูกชุดไว้แต่ชุดยังไม่มีรายชื่อเลย ณ วันลงทะเบียน ต้องแสดงว่าง ห้าม fallback ไปรายชื่อเก่าจาก CommitteeRoster
+  if (hasSnapshot || work.committee_set_id) return { roster: roster, legacyFallback: false };
 
   Logger.log('LEGACY_COMMITTEE_FALLBACK: work_id=' + work.work_id + ' ไม่มี WorkCommitteeSnapshot — ใช้ CommitteeRoster (committee_code=' + work.committee_code + ') แทน');
   var legacyGroups = findCommitteeRosterByCode_(ss, work.committee_code);
