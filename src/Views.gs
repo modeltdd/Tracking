@@ -730,6 +730,9 @@ function renderRegistryListBody_(ss, pageResult, rp, totalAllCount, bucketCounts
     (hasActiveFilter ? '<div class="excel-filter-active-summary">' + escapeHtml_(activeFilterLabels.join(' • ')) +
       ' <a target="_top" class="excel-filter-quickclear" href="' + clearFilterUrl + '">ล้างตัวกรอง</a></div>' : '');
 
+  // 2026-12-17 — requirement "Registry Table Column Adjustment": เพิ่มคอลัมน์เลขทะเบียน (w.tracking_no ตรงๆ field
+  // เดียวกับหน้า Workflow/Detail/Owner) ถัดจากลำดับ และเอาคอลัมน์ทีมออกจากการแสดงผล (w.legacy_team ยังอยู่ครบในชีต
+  // ยังค้นหาได้ และมุมมอง Excel/Export ยังแสดงเหมือนเดิม) รวม 9 คอลัมน์ ข้อความด้านล่างคือที่มาของ 8 คอลัมน์เดิม
   // 2026-10-08 ตามที่ผู้ใช้ขอ — เปลี่ยนคอลัมน์ของมุมมองหลัก (การ์ด) ให้เป็น 8 คอลัมน์ตามทะเบียน Excel เดิม:
   // ลำดับ/ชื่อ-สกุล/ตำแหน่ง/ด้าน/จังหวัด/วันที่ลงรับ/ทีม/สถานะ (เลขทะเบียน/ชื่อผลงาน/หน่วยงาน/ผู้รับผิดชอบ ยัง
   // อยู่ในฐานข้อมูลครบ แค่ไม่แสดงในตารางนี้ — ยังกรอง/sort ได้ผ่านฟอร์มด้านบนตามปกติ) mapping ฟิลด์จริงแบบ
@@ -757,12 +760,12 @@ function renderRegistryListBody_(ss, pageResult, rp, totalAllCount, bucketCounts
     // formatOwnerReceivedDate_ ซึ่งยังโผล่ "เวลา" เมื่อ hours/minutes ไม่เป็น 0 — ไม่ตรงข้อกำหนดใหม่)
     return '<tr>' +
       '<td class="reg-main-col-seq">' + (startIndexCard + i + 1) + '</td>' +
+      '<td class="reg-main-col-regno">' + escapeHtml_(w.tracking_no || '-') + '</td>' +
       '<td class="reg-main-col-name">' + escapeHtml_(ownerName || '-') + '</td>' +
       '<td class="reg-main-col-position">' + escapeHtml_(w.position || '-') + '</td>' +
       '<td class="reg-main-col-specialty">' + escapeHtml_(w.specialty || '-') + '</td>' +
       '<td class="reg-main-col-province">' + escapeHtml_(w.province || '-') + '</td>' +
       '<td class="reg-main-col-date">' + escapeHtml_(formatThaiDateOnly_(w.received_date)) + '</td>' +
-      '<td class="reg-main-col-team">' + escapeHtml_(w.legacy_team || '-') + '</td>' +
       '<td class="reg-main-col-state">' + escapeHtml_(registryStateDisplayText_(station)) + '</td>' +
       // 2026-11-03 — หน้า Staff "Workflow เดียว" ใหม่ (page=detail) ครบทุก action (ดู/เปลี่ยนสถานะ/บันทึก-แก้ไข
       // วันที่) อยู่ในตัวแล้ว ย้ายลิงก์นี้จาก page=scan (หน้าเดิม ไม่มี action/การแก้ไขวันที่ให้ทำอีกต่อไปในที่นี้)
@@ -778,12 +781,12 @@ function renderRegistryListBody_(ss, pageResult, rp, totalAllCount, bucketCounts
   // จัดการ ไม่ sort (ด้านไม่อยู่ในรายการ sort ที่ผู้ใช้ขอ, ลำดับ/จัดการ ไม่ใช่ field ของข้อมูลจริง)
   var theadHtml = '<tr>' +
     '<th class="reg-main-col-seq">ลำดับ</th>' +
+    '<th class="reg-main-col-regno">' + registrySortHeaderInnerHtml_('เลขทะเบียน', 'tracking_no', rp, baseUrl) + '</th>' +
     '<th class="reg-main-col-name">' + registrySortHeaderInnerHtml_('ชื่อ - สกุล', 'owner', rp, baseUrl) + '</th>' +
     '<th class="reg-main-col-position">' + registrySortHeaderInnerHtml_('ตำแหน่ง', 'position', rp, baseUrl) + '</th>' +
     '<th class="reg-main-col-specialty">ด้าน</th>' +
     '<th class="reg-main-col-province">' + registrySortHeaderInnerHtml_('จังหวัด', 'province', rp, baseUrl) + '</th>' +
     '<th class="reg-main-col-date">' + registrySortHeaderInnerHtml_('วันที่ลงรับ', 'received_date', rp, baseUrl) + '</th>' +
-    '<th class="reg-main-col-team">' + registrySortHeaderInnerHtml_('ทีม', 'legacy_team', rp, baseUrl) + '</th>' +
     '<th class="reg-main-col-state">' + registrySortHeaderInnerHtml_('สถานะ', 'state', rp, baseUrl) + '</th>' +
     '<th class="reg-main-col-action">จัดการ</th></tr>';
   var tableHtml = pageResult.items.length
@@ -5759,16 +5762,23 @@ var STAFF_CSS_ = '' +
   '.excel-col-month{text-align:center;min-width:56px;}' +
   // 2026-10-08 ตามที่ผู้ใช้ขอ — ความกว้างคอลัมน์ของมุมมองการ์ด (.reg-main-table, 8 คอลัมน์ใหม่) ตามที่ผู้ใช้
   // ระบุ (ข้อ 7) white-space:normal เฉพาะคอลัมน์ข้อความยาว (ชื่อ-สกุล/ตำแหน่ง/ด้าน/สถานะ) กันข้อความล้นคอลัมน์
-  '.reg-main-col-seq{width:70px;text-align:center;color:var(--muted);}' +
-  '.reg-main-col-name{width:260px;white-space:normal;}' +
-  '.reg-main-col-position{width:180px;white-space:normal;}' +
-  '.reg-main-col-specialty{width:180px;white-space:normal;}' +
-  '.reg-main-col-province{width:130px;}' +
-  '.reg-main-col-date{width:130px;}' +
-  '.reg-main-col-team{width:90px;text-align:center;}' +
-  '.reg-main-col-state{width:220px;white-space:normal;}' +
-  '.reg-main-col-action{width:140px;}' +
-  '.reg-main-table{table-layout:fixed;}' +
+  // 2026-12-17 — 9 คอลัมน์ (เพิ่มเลขทะเบียน ตัดทีม) ความกว้างรวมไม่เกินพื้นที่ .content ที่จอ 1280px จึงไม่มี scroll
+  // แนวนอนบน Desktop ทุก rule ผูกกับ .reg-main-table เท่านั้น ไม่กระทบมุมมอง Excel (.excel-table)
+  '.reg-main-table{table-layout:fixed;font-size:12.5px;line-height:1.35;}' +
+  '.reg-main-table th,.reg-main-table td{padding:6px 8px;border-color:#dce5df;vertical-align:middle;height:30px;}' +
+  '.reg-main-table thead th{background:#eaf0f3;color:#1f3b54;border-color:#dce5df;}' +
+  '.reg-main-table .reg-main-col-seq{width:50px;text-align:center;}' +
+  '.reg-main-table td.reg-main-col-seq{color:var(--muted);}' +
+  '.reg-main-table .reg-main-col-regno{width:92px;text-align:center;white-space:nowrap;}' +
+  '.reg-main-table td.reg-main-col-regno{font-weight:600;color:#1f3b54;}' +
+  '.reg-main-table .reg-main-col-name{width:164px;white-space:normal;}' +
+  '.reg-main-table .reg-main-col-position{width:112px;white-space:normal;}' +
+  '.reg-main-table .reg-main-col-specialty{width:112px;white-space:normal;}' +
+  '.reg-main-table .reg-main-col-province{width:98px;}' +
+  '.reg-main-table .reg-main-col-date{width:86px;}' +
+  '.reg-main-table .reg-main-col-state{width:122px;white-space:normal;}' +
+  '.reg-main-table .reg-main-col-action{width:130px;text-align:center;}' +
+  '.reg-main-table .reg-main-col-action .btn-action{padding:6px 8px;font-size:12px;white-space:nowrap;}' +
   '.excel-state-empty{color:var(--muted);}' +
   // State — ใช้แค่ text color/badge เล็กๆ (ข้อ 9 "อย่าให้ทั้งแถวมีสีจัด") reuse .pub-hero-sub-* tone เดิมเป๊ะ
   '.excel-state-badge{display:inline-block;padding:1px 7px;border-radius:999px;font-weight:700;font-size:.72rem;}' +
