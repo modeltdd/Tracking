@@ -4054,6 +4054,8 @@ function renderRegisterFormBody_(ss, values, errors, baseUrl) {
     '<div class="field field-title"><label>คำนำหน้าชื่อ</label><select class="input" name="reg_title_name" id="reg-title-name">' + titleOptionsHtml + '</select></div>' +
     '<div class="field field-first"><label>ชื่อ</label><input class="input" name="reg_first_name" value="' + v('first_name') + '"></div>' +
     '<div class="field field-last"><label>นามสกุล</label><input class="input" name="reg_last_name" value="' + v('last_name') + '"></div>' +
+    // 2026-12-17 — ย้ายเบอร์โทรจากส่วนข้อมูลหน่วยงานมาต่อจากนามสกุล (name/ค่า/การบันทึกเดิม แค่ย้ายตำแหน่ง + type=tel)
+    '<div class="field field-phone"><label>เบอร์โทร</label><input class="input" type="tel" name="reg_phone" value="' + v('phone') + '"></div>' +
     '</div>' +
     '<div class="field" id="reg-title-other-field" style="' + (showTitleOther ? '' : 'display:none') + '">' +
     '<label>ระบุคำนำหน้าชื่อ</label><input class="input" name="reg_title_name_other" id="reg-title-name-other" value="' + (showTitleOther ? v('title_name') : '') + '" placeholder="ระบุคำนำหน้าชื่อ (ใช้เฉพาะกรณีเลือกอื่น ๆ)"></div>' +
@@ -4122,8 +4124,6 @@ function renderRegisterFormBody_(ss, values, errors, baseUrl) {
     '<select class="input" id="reg-org-select" style="display:none"></select>' +
     '</div></div>' +
     '<div class="field field-org-province"><label>จังหวัด</label><input class="input" name="reg_province" id="reg-org-province" value="' + v('province') + '" readonly placeholder="เติมอัตโนมัติเมื่อเลือกหน่วยงาน"></div>' +
-    // 2026-10-07 รอบ 3 — ย้ายเบอร์โทรมาอยู่แถวเดียวกับข้อมูลหน่วยงาน ตัด section "ข้อมูลติดต่อ" แยกทิ้ง (เหลือ field เดียวไม่จำเป็นต้องแยก section)
-    '<div class="field field-org-phone"><label>เบอร์โทร</label><input class="input" name="reg_phone" value="' + v('phone') + '"></div>' +
     '</div>' +
     '<input type="hidden" name="reg_organization_id" id="reg-org-id" value="' + v('organization_id') + '">' +
     '</div>' +
@@ -5535,8 +5535,11 @@ var STAFF_CSS_ = '' +
   // 2026-11-18 — Success Page รอบ 2: กล่อง value อ่านอย่างเดียว (ไม่มี dropdown arrow/focus/date picker — สเปคข้อ 5)
   // reuse ขนาด/font เดียวกับ .input เดิมเป๊ะ แค่พื้นหลังอ่อนกว่า+ไม่มีเส้นขอบเด่น ให้รู้ว่า "บันทึกแล้ว" ไม่ใช่กรอกได้
   '.ro-value{font-family:inherit;font-size:.92rem;padding:9px 10px;border:1px solid transparent;border-radius:8px;background:#f2f6f7;color:var(--text);min-height:1.3em;word-wrap:break-word;}' +
-  '.field-row-name .field-title{flex:1 1 110px;}' +
-  '.field-row-name .field-first,.field-row-name .field-last{flex:2 1 140px;}' +
+  // 2026-12-17 — คำนำหน้าชื่อ | ชื่อ | นามสกุล | เบอร์โทร = 15:30:30:25 (fr แบ่งหลังหัก gap แล้ว จึงไม่ล้น container)
+  '.field-row-name{display:grid;grid-template-columns:minmax(0,15fr) minmax(0,30fr) minmax(0,30fr) minmax(0,25fr);gap:10px;}' +
+  '.field-row-name .input{width:100%;box-sizing:border-box;}' +
+  '@media (max-width:768px){.field-row-name{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 10px;}' +
+  '.field-row-name .field-title,.field-row-name .field-phone{grid-column:1/-1;}}' +
   // ตำแหน่ง | ด้าน/สาขา | เลขตำแหน่งเดิม บรรทัดเดียวกันบน desktop (2026-10-07 แก้ตาม requirement จริง — เดิม
   // ด้าน/สาขา อยู่คนละ row ทำให้ตกบรรทัดใหม่เสมอ) สัดส่วน 40:30:30 ด้วย CSS Grid ตามที่ระบุ
   '.field-row-position{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;}' +
@@ -5574,8 +5577,8 @@ var STAFF_CSS_ = '' +
   // ประเภทหน่วยงาน | ชื่อหน่วยงาน | จังหวัด บรรทัดเดียวกันบน desktop (2026-10-07 รอบ 2 แก้ตาม requirement จริง —
   // เดิมจังหวัดอยู่คนละ row) สัดส่วน 25:50:25 ด้วย CSS Grid ตามที่ระบุ (relative position ของ .org-suggest ต้อง
   // อยู่ใน grid item เดียวกับช่องชื่อหน่วยงาน ไม่กระทบ — .org-suggest-wrap อยู่ชั้นในไม่ใช่ grid item เอง)
-  '.field-row-org{display:grid;grid-template-columns:1fr 1.4fr 0.8fr 0.8fr;gap:10px;}' +
-  '.field-row-org .field{margin-bottom:0;}' +
+  '.field-row-org{display:grid;grid-template-columns:minmax(0,25fr) minmax(0,50fr) minmax(0,25fr);gap:10px;}' +
+  '.field-row-org .field{margin-bottom:0;}.field-row-org .input{width:100%;box-sizing:border-box;}' +
   '@media (max-width:768px){.field-row-org{grid-template-columns:1fr;}}' +
   '.input[readonly]{background:#f2f4f6;color:var(--muted);}' +
   // Searchable autocomplete ชื่อหน่วยงาน (2026-10-07 รอบ 2) — custom dropdown เอง (ไม่ใช้ <datalist> เดิม เพราะ
@@ -5618,8 +5621,6 @@ var STAFF_CSS_ = '' +
   '@media (max-width:640px){' +
   '.reg-form{padding:16px;}' +
   '.field-row{flex-wrap:wrap;}' +
-  '.field-row-name{flex-wrap:wrap;}.field-row-name .field-title{flex:1 1 100%;}' +
-  '.field-row-name .field-first,.field-row-name .field-last{flex:1 1 calc(50% - 5px);}' +
   '.reg-form .btn-primary{width:100%;}' +
   '}' +
   '.field label{font-size:.78rem;color:var(--muted);}' +
